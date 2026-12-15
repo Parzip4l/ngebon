@@ -1,0 +1,22 @@
+---
+deployment:
+  tasks:
+    # Sesuaikan DEPLOYPATH dengan folder domain di cPanel (contoh: /home/USERNAME_CPANEL/public_html)
+    - export DEPLOYPATH=/home/$USER/public_html
+    - /bin/mkdir -p $DEPLOYPATH/api
+    # Salin frontend hasil build (index.html + .htaccess + assets/) ke public_html
+    - /bin/cp cpanel-upload/index.html $DEPLOYPATH/
+    - /bin/cp cpanel-upload/.htaccess $DEPLOYPATH/
+    - /bin/rm -rf $DEPLOYPATH/assets
+    - /bin/cp -R cpanel-upload/assets $DEPLOYPATH/
+    # Salin seluruh file PHP backend TANPA menimpa api/config.php yang sudah diisi kredensial DB di server!
+    - /bin/cp cpanel-upload/api/.htaccess $DEPLOYPATH/api/
+    - /bin/cp cpanel-upload/api/auth.php $DEPLOYPATH/api/
+    - /bin/cp cpanel-upload/api/bootstrap.php $DEPLOYPATH/api/
+    - /bin/cp cpanel-upload/api/config.example.php $DEPLOYPATH/api/
+    - /bin/cp cpanel-upload/api/coop.php $DEPLOYPATH/api/
+    - /bin/cp cpanel-upload/api/friends.php $DEPLOYPATH/api/
+    - /bin/cp cpanel-upload/api/health.php $DEPLOYPATH/api/
+    - /bin/cp cpanel-upload/api/save.php $DEPLOYPATH/api/
+    - /bin/cp cpanel-upload/api/schema.sql $DEPLOYPATH/api/
+    - /bin/test -f $DEPLOYPATH/api/config.php || /bin/cp cpanel-upload/api/config.php $DEPLOYPATH/api/config.php

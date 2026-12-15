@@ -1,0 +1,17 @@
+# Pastikan header Authorization diteruskan ke PHP di cPanel Apache
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{HTTP:Authorization} ^(.*)
+  RewriteRule .* - [e=HTTP_AUTHORIZATION:%1]
+</IfModule>
+
+# Lindungi file konfigurasi, schema SQL, dan folder data dari akses publik
+<FilesMatch "^(config\.php|config\.example\.php|bootstrap\.php|schema\.sql)$">
+  Require all denied
+</FilesMatch>
+
+<IfModule mod_authz_core.c>
+  <FilesMatch "\.(sqlite|sqlite3|db|sql)$">
+    Require all denied
+  </FilesMatch>
+</IfModule>

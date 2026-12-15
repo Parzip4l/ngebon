@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Local Vite build output (deployed artifact lives in cpanel-upload/)
+dist/
+
+# Local SQLite dev database & runtime files
+api/data/
+*.sqlite
+*.sqlite3
+*.db
+
+# Environment & local secrets
+.env
+.env.local
+.env.*.local
+api/config.local.php
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
