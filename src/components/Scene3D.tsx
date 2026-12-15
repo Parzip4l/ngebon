@@ -713,7 +713,8 @@ export const Scene3D: React.FC = () => {
     // Dynamic Player-Editable Expandable Road Network (up to 36x36 = 1296 instances!)
     const maxRoadInstances = (GRID_MAX - GRID_MIN) * (GRID_MAX - GRID_MIN);
     const roadTex = getVillagePathTexture(1, 1);
-    const roadTileGeo = new THREE.BoxGeometry(1.01, 0.06, 1.01);
+    // Exact 0.998 cell width & distinct top height (0.112) prevents road-to-road seam & deck Z-fighting!
+    const roadTileGeo = new THREE.BoxGeometry(0.998, 0.044, 0.998);
     const roadTileMat = new THREE.MeshStandardMaterial({
       map: roadTex,
       color: '#ffffff',
@@ -759,7 +760,7 @@ export const Scene3D: React.FC = () => {
       new THREE.LineBasicMaterial({ color: '#86efac' })
     );
     roadCursorGroup.add(roadCursorFill, roadCursorOutline);
-    roadCursorGroup.position.y = 0.19;
+    roadCursorGroup.position.y = 0.205;
     scene.add(roadCursorGroup);
 
     // Surrounding Nusantara tropical flora (placed outside full 36x36 expanded perimeter!)
@@ -1348,13 +1349,13 @@ export const Scene3D: React.FC = () => {
           const x1 = x0 + 1;
           const z0 = GRID_ORIGIN_Z + gz;
           const z1 = z0 + 1;
-          pts.push(x0, 0.145, z0, x1, 0.145, z0);
-          pts.push(x0, 0.145, z0, x0, 0.145, z1);
+          pts.push(x0, 0.155, z0, x1, 0.155, z0);
+          pts.push(x0, 0.155, z0, x0, 0.155, z1);
           if (!isCellUnlocked(gx + 1, gz, outer)) {
-            pts.push(x1, 0.145, z0, x1, 0.145, z1);
+            pts.push(x1, 0.155, z0, x1, 0.155, z1);
           }
           if (!isCellUnlocked(gx, gz + 1, outer)) {
-            pts.push(x0, 0.145, z1, x1, 0.145, z1);
+            pts.push(x0, 0.155, z1, x1, 0.155, z1);
           }
         }
       }
@@ -1400,7 +1401,7 @@ export const Scene3D: React.FC = () => {
         new THREE.LineBasicMaterial({ color: def.color })
       );
       padGroup.add(fill, outline);
-      padGroup.position.y = 0.155;
+      padGroup.position.y = 0.168;
       gridOverlayGroup.add(padGroup);
       gridDraggables.push(fill);
       footprintPads[bid] = { group: padGroup, fill, outline };
@@ -1424,20 +1425,26 @@ export const Scene3D: React.FC = () => {
       new THREE.LineBasicMaterial({ color: '#4ade80' })
     );
     dragGhostGroup.add(dragGhostFill, dragGhostOutline);
-    dragGhostGroup.position.y = 0.18;
+    dragGhostGroup.position.y = 0.195;
     scene.add(dragGhostGroup);
 
-    // --- ZONE 1: FARM (Perkebunan) ---
+    // --- ZONE 1: FARM (Perkebunan — strictly inside 10x7 footprint & elevated above roads to eliminate Z-fighting!) ---
     const farmDeck = new THREE.Mesh(
-      new THREE.BoxGeometry(9.8, 0.08, 7.4),
-      new THREE.MeshStandardMaterial({ color: '#7a5c3c', roughness: 0.94 })
+      new THREE.BoxGeometry(9.82, 0.06, 6.88),
+      new THREE.MeshStandardMaterial({
+        color: '#7a5c3c',
+        roughness: 0.94,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      })
     );
-    farmDeck.position.set(0, 0.08, 0);
+    farmDeck.position.set(0, 0.105, 0);
     farmDeck.receiveShadow = true;
     farmZoneGroup.add(farmDeck);
 
     const scarecrow = createScarecrow();
-    scarecrow.position.set(-4.6, 0.12, -3.4);
+    scarecrow.position.set(-4.55, 0.135, -3.1);
     scarecrow.rotation.y = 0.5;
     tagEntity(scarecrow, { kind: 'world_info', infoId: 'scarecrow' });
     farmZoneGroup.add(scarecrow);
@@ -1445,6 +1452,7 @@ export const Scene3D: React.FC = () => {
 
     // Visible 3D Farm Irrigation System (Pompa Sumur Bor + Blue PVC Pipes + 4 Rotating Sprinklers!)
     const irrigationSystem = createIrrigationSystemMesh();
+    irrigationSystem.position.y = 0.018;
     irrigationSystem.visible = false;
     tagEntity(irrigationSystem, { kind: 'world_info', infoId: 'irrigation' });
     farmZoneGroup.add(irrigationSystem);
@@ -1461,7 +1469,7 @@ export const Scene3D: React.FC = () => {
 
     PLOT_LOCAL_OFFSETS.forEach(([px, pz], idx) => {
       const g = new THREE.Group();
-      g.position.set(px, 0.12, pz);
+      g.position.set(px, 0.138, pz);
 
       const border = new THREE.Mesh(
         new THREE.BoxGeometry(1.92, 0.12, 1.92),
@@ -1621,16 +1629,19 @@ export const Scene3D: React.FC = () => {
       });
     });
 
-    // --- ZONE 4: PROCESSING (Kompleks Pengolahan + Reaktor Bio-Gas!) ---
+    // --- ZONE 4: PROCESSING (Kompleks Pengolahan — strictly inside 9x7 footprint & elevated above roads to eliminate Z-fighting!) ---
     const processDeck = new THREE.Mesh(
-      new THREE.BoxGeometry(9.8, 0.08, 7.8),
+      new THREE.BoxGeometry(8.88, 0.06, 6.88),
       new THREE.MeshStandardMaterial({
         map: getVillagePathTexture(4, 3),
         color: '#d4c9ba',
         roughness: 0.92,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
       })
     );
-    processDeck.position.set(0, 0.08, 0);
+    processDeck.position.set(0, 0.105, 0);
     processDeck.receiveShadow = true;
     processingZoneGroup.add(processDeck);
 
@@ -1649,7 +1660,7 @@ export const Scene3D: React.FC = () => {
       (fid) => {
         const [fx, fz] = FACILITY_LOCAL_OFFSETS[fid];
         const holder = new THREE.Group();
-        holder.position.set(fx, 0.12, fz);
+        holder.position.set(fx, 0.136, fz);
         tagEntity(holder, { kind: 'facility', id: fid });
         processingZoneGroup.add(holder);
         clickables.push(holder);
@@ -2367,10 +2378,14 @@ export const Scene3D: React.FC = () => {
         }
       });
 
-      // Sync Dynamic 24x24 Custom Road Network (InstancedMesh)
+      // Sync Dynamic 24x24 Custom Road Network (InstancedMesh — automatically skips tiles underneath buildings to prevent Z-fighting!)
       const curRoads = state.roadTiles ?? createDefaultRoadTiles(curGrid);
       const curRoadStyle = state.roadStyle ?? 'stone';
-      const roadSig = `${curRoadStyle}_${curRoads.length}_${curRoads.join(';')}`;
+      const curPlacedForRoads = state.placedBuildings ?? [];
+      const roadLayoutSig = GRID_BUILDING_ORDER.map(
+        (bid) => `${curGrid[bid]?.gx ?? 0},${curGrid[bid]?.gz ?? 0},${curGrid[bid]?.rot ?? 0}`
+      ).join('|');
+      const roadSig = `${curRoadStyle}_${curRoads.length}_${curRoads.join(';')}_${roadLayoutSig}_${curPlacedForRoads.length}`;
       if (roadSig !== lastRoadSig) {
         const styleDef = ROAD_STYLES[curRoadStyle] ?? ROAD_STYLES.stone;
         if (curRoadStyle === 'stone') {
@@ -2394,6 +2409,7 @@ export const Scene3D: React.FC = () => {
           const parsed = parseRoadTileKey(curRoads[i]);
           if (!parsed) continue;
           const [gx, gz] = parsed;
+          if (isCellOccupiedByBuilding(curGrid, gx, gz, curPlacedForRoads)) continue;
           const wx = GRID_ORIGIN_X + gx + 0.5;
           const wz = GRID_ORIGIN_Z + gz + 0.5;
           roadMatrixDummy.position.set(wx, 0.09, wz);
@@ -2405,7 +2421,7 @@ export const Scene3D: React.FC = () => {
           // Orient asphalt yellow center dash along neighbor direction
           const hasH = roadSet.has(`${gx - 1},${gz}`) || roadSet.has(`${gx + 1},${gz}`);
           const hasV = roadSet.has(`${gx},${gz - 1}`) || roadSet.has(`${gx},${gz + 1}`);
-          roadMatrixDummy.position.set(wx, 0.125, wz);
+          roadMatrixDummy.position.set(wx, 0.118, wz);
           roadMatrixDummy.rotation.set(0, hasH && !hasV ? Math.PI / 2 : 0, 0);
           roadMatrixDummy.updateMatrix();
           roadStripeMesh.setMatrixAt(count, roadMatrixDummy.matrix);
