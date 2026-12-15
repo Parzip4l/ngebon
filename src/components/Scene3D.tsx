@@ -1431,32 +1431,32 @@ export const Scene3D: React.FC = () => {
     selectRing.visible = false;
     scene.add(selectRing);
 
-    // === 3D RIOT FIRE & SMOKE EFFECTS (Pembakaran & Penjarahan) ===
+    // === 3D RIOT CHAOS: FIRES, BURNING VEHICLES, 16 TORCH/PLACARD RIOTERS & FLYING EMBERS! ===
     const riotFireGroup = new THREE.Group();
     riotFireGroup.visible = false;
     const fireCoreMat = new THREE.MeshBasicMaterial({
       color: '#fde047',
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.94,
     });
     const fireOuterMat = new THREE.MeshBasicMaterial({
       color: '#f97316',
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.86,
     });
     const fireRedMat = new THREE.MeshBasicMaterial({
       color: '#dc2626',
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.8,
     });
     const smokeMat = new THREE.MeshLambertMaterial({
-      color: '#292524',
+      color: '#1c1917',
       transparent: true,
-      opacity: 0.68,
+      opacity: 0.72,
     });
-    const fireConeGeo = new THREE.ConeGeometry(0.65, 2.2, 6);
-    const fireInnerGeo = new THREE.ConeGeometry(0.38, 1.45, 5);
-    const smokeGeo = new THREE.DodecahedronGeometry(0.68, 0);
+    const fireConeGeo = new THREE.ConeGeometry(0.7, 2.4, 6);
+    const fireInnerGeo = new THREE.ConeGeometry(0.42, 1.55, 5);
+    const smokeGeo = new THREE.DodecahedronGeometry(0.72, 0);
 
     interface RiotFlameNode {
       root: THREE.Group;
@@ -1465,13 +1465,12 @@ export const Scene3D: React.FC = () => {
       smokes: THREE.Mesh[];
       phase: number;
     }
-    const riotFlames: RiotFlameNode[] = [];
-    for (let i = 0; i < 10; i++) {
+    const makeFlameNode = (idx: number, scaleMult = 1.0): RiotFlameNode => {
       const root = new THREE.Group();
-      const outer = new THREE.Mesh(fireConeGeo, i % 2 === 0 ? fireOuterMat : fireRedMat);
-      outer.position.y = 1.1;
+      const outer = new THREE.Mesh(fireConeGeo, idx % 2 === 0 ? fireOuterMat : fireRedMat);
+      outer.position.y = 1.15 * scaleMult;
       const inner = new THREE.Mesh(fireInnerGeo, fireCoreMat);
-      inner.position.y = 0.85;
+      inner.position.y = 0.88 * scaleMult;
       root.add(outer, inner);
       const smokes: THREE.Mesh[] = [];
       for (let s = 0; s < 3; s++) {
@@ -1480,9 +1479,121 @@ export const Scene3D: React.FC = () => {
         root.add(sm);
         smokes.push(sm);
       }
+      root.scale.setScalar(scaleMult);
       riotFireGroup.add(root);
-      riotFlames.push({ root, outer, inner, smokes, phase: i * 1.37 });
+      return { root, outer, inner, smokes, phase: idx * 1.37 };
+    };
+
+    const riotFlames: RiotFlameNode[] = [];
+    for (let i = 0; i < 18; i++) {
+      riotFlames.push(makeFlameNode(i, 1.0));
     }
+
+    // Dedicated burning flames & thick smoke for EVERY delivery truck ambushed during the riot!
+    const vehicleFires: RiotFlameNode[] = [];
+    for (let vi = 0; vi < 4; vi++) {
+      const vf = makeFlameNode(30 + vi, 0.82);
+      vf.root.visible = false;
+      vehicleFires.push(vf);
+    }
+
+    // 16 Angry 3D Rioters swarming with Flaming Torches & Protest Placard Signs!
+    interface RiotMobAgent {
+      mesh: THREE.Group;
+      torchFlame: THREE.Mesh | null;
+      x: number;
+      z: number;
+      rot: number;
+      targetIdx: number;
+      orbitAngle: number;
+      orbitRadius: number;
+      speed: number;
+      phase: number;
+      retargetTimer: number;
+    }
+    const riotMob: RiotMobAgent[] = [];
+    const riotRoles: NpcRole[] = ['warga', 'pekerja_pabrik', 'pemanen_sawit', 'peternak'];
+    const stickMat = new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.9 });
+    const placardMatRed = new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.7 });
+    const placardMatYellow = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.7 });
+    for (let ri = 0; ri < 16; ri++) {
+      const m = createNpcMesh(riotRoles[ri % riotRoles.length], ri + 30);
+      const armR = m.getObjectByName('armR');
+      let torchFlame: THREE.Mesh | null = null;
+      if (armR) {
+        if (ri % 2 === 0) {
+          // Flaming Wooden Torch in raised hand!
+          const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.75, 5), stickMat);
+          stick.position.set(0, -0.35, 0.14);
+          stick.rotation.x = Math.PI / 2.2;
+          const tFlame = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.36, 5), fireOuterMat);
+          tFlame.position.set(0, -0.42, 0.52);
+          tFlame.rotation.x = Math.PI / 2;
+          armR.add(stick, tFlame);
+          torchFlame = tFlame;
+        } else {
+          // Angry Protest Placard Sign waving overhead!
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.92, 5), stickMat);
+          pole.position.set(0, -0.45, 0.12);
+          pole.rotation.x = Math.PI / 2.4;
+          const board = new THREE.Mesh(
+            new THREE.BoxGeometry(0.68, 0.38, 0.05),
+            ri % 4 === 1 ? placardMatRed : placardMatYellow
+          );
+          board.position.set(0, -0.58, 0.58);
+          board.rotation.x = Math.PI / 2.4;
+          armR.add(pole, board);
+        }
+      }
+      const startAng = (ri / 16) * Math.PI * 2;
+      const sx = Math.cos(startAng) * 7.5;
+      const sz = Math.sin(startAng) * 7.5;
+      m.position.set(sx, 0.14, sz);
+      riotFireGroup.add(m);
+      riotMob.push({
+        mesh: m,
+        torchFlame,
+        x: sx,
+        z: sz,
+        rot: startAng,
+        targetIdx: ri,
+        orbitAngle: startAng,
+        orbitRadius: 2.1 + (ri % 4) * 0.65,
+        speed: 3.4 + (ri % 4) * 0.55,
+        phase: ri * 1.13,
+        retargetTimer: 2.0 + (ri % 5) * 1.1,
+      });
+    }
+
+    // 140 Swirling Glowing Fire Embers drifting upward during riot chaos!
+    const EMBER_COUNT = 140;
+    const emberPositions = new Float32Array(EMBER_COUNT * 3);
+    const emberData: { x: number; y: number; z: number; vy: number; phase: number }[] = [];
+    for (let ei = 0; ei < EMBER_COUNT; ei++) {
+      const ex = (Math.random() - 0.5) * 26;
+      const ey = Math.random() * 8.5;
+      const ez = (Math.random() - 0.5) * 24 - 1.0;
+      emberData.push({ x: ex, y: ey, z: ez, vy: 1.4 + Math.random() * 2.2, phase: ei * 0.7 });
+      emberPositions[ei * 3] = ex;
+      emberPositions[ei * 3 + 1] = ey;
+      emberPositions[ei * 3 + 2] = ez;
+    }
+    const emberGeo = new THREE.BufferGeometry();
+    emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPositions, 3));
+    const emberMat = new THREE.PointsMaterial({
+      color: '#fb923c',
+      size: 0.24,
+      transparent: true,
+      opacity: 0.9,
+    });
+    const emberPoints = new THREE.Points(emberGeo, emberMat);
+    riotFireGroup.add(emberPoints);
+
+    // Pulsing fiery inferno PointLight casting chaotic orange flicker across the whole map!
+    const riotGlowLight = new THREE.PointLight('#ff4500', 0, 48);
+    riotGlowLight.position.set(0, 8.5, -1.5);
+    riotFireGroup.add(riotGlowLight);
+
     scene.add(riotFireGroup);
 
     // === 4 MOVABLE ZONE GROUPS (Cities: Skylines 24x24 Grid Drag & Drop!) ===
@@ -2787,34 +2898,41 @@ export const Scene3D: React.FC = () => {
           ctrl.zoom = THREE.MathUtils.clamp(focusTarget.zoom, 0.28, 2.4);
         }
       }
+      const curRiotPhase = state.unrest?.phase ?? 'calm';
+      const isRiotBurning = !state.visiting && (curRiotPhase === 'riot' || curRiotPhase === 'bankrupt');
+      const riotShake = curRiotPhase === 'riot' && !state.visiting ? 0.085 : 0;
+      const shakeX = riotShake ? Math.sin(t * 47) * riotShake : 0;
+      const shakeZ = riotShake ? Math.cos(t * 53) * riotShake : 0;
+
       const dist = 24;
       camera.position.set(
-        ctrl.targetX + Math.sin(ctrl.yaw) * dist,
+        ctrl.targetX + Math.sin(ctrl.yaw) * dist + shakeX,
         21,
-        ctrl.targetZ + Math.cos(ctrl.yaw) * dist
+        ctrl.targetZ + Math.cos(ctrl.yaw) * dist + shakeZ
       );
-      camera.lookAt(ctrl.targetX, 0, ctrl.targetZ);
+      camera.lookAt(ctrl.targetX + shakeX * 0.5, 0, ctrl.targetZ + shakeZ * 0.5);
       if (Math.abs(camera.zoom - ctrl.zoom) > 0.001) {
         camera.zoom = THREE.MathUtils.lerp(camera.zoom, ctrl.zoom, 0.18);
         camera.updateProjectionMatrix();
       }
 
-      // Dynamic sunlight & atmosphere based on timeOfDay + Weather
+      // Dynamic sunlight & atmosphere based on timeOfDay + Weather + Riot Inferno!
       const dayPhase = Math.sin(((state.timeOfDay - 6) / 12) * Math.PI);
       const warmth = THREE.MathUtils.clamp(dayPhase, 0, 1);
       const weather = state.weather;
       const isRainy = weather === 'rainy' || weather === 'stormy';
-      const warmLightsOn = warmth < 0.35 || isRainy;
+      const warmLightsOn = warmth < 0.35 || isRainy || isRiotBurning;
 
-      const targetBg =
-        weather === 'stormy'
+      const targetBg = isRiotBurning
+        ? '#2c110f'
+        : weather === 'stormy'
           ? '#1e2730'
           : weather === 'rainy'
             ? '#273640'
             : weather === 'cloudy'
               ? '#36443d'
               : '#344530';
-      (scene.background as THREE.Color).lerp(new THREE.Color(targetBg), 0.05);
+      (scene.background as THREE.Color).lerp(new THREE.Color(targetBg), isRiotBurning ? 0.08 : 0.05);
 
       let lightningFlash = 0;
       if (weather === 'stormy') {
@@ -2846,13 +2964,17 @@ export const Scene3D: React.FC = () => {
       }
       const weatherLightMult =
         weather === 'stormy' ? 0.55 : weather === 'rainy' ? 0.72 : weather === 'cloudy' ? 0.86 : 1.0;
-      sun.intensity = (0.82 + warmth * 0.65) * weatherLightMult + lightningFlash;
+      const riotFlicker = isRiotBurning ? 0.35 + Math.sin(t * 19) * 0.18 + Math.cos(t * 27) * 0.12 : 0;
+      sun.intensity = isRiotBurning
+        ? 0.95 + riotFlicker
+        : (0.82 + warmth * 0.65) * weatherLightMult + lightningFlash;
       sun.color.setHSL(
-        isRainy ? 0.58 : 0.09 + warmth * 0.03,
-        isRainy ? 0.22 : 0.55 - warmth * 0.25,
-        isRainy ? 0.8 : 0.86
+        isRiotBurning ? 0.04 : isRainy ? 0.58 : 0.09 + warmth * 0.03,
+        isRiotBurning ? 0.78 : isRainy ? 0.22 : 0.55 - warmth * 0.25,
+        isRiotBurning ? 0.62 : isRainy ? 0.8 : 0.86
       );
-      hemi.intensity = (0.65 + warmth * 0.35) * (isRainy ? 0.8 : 1.0);
+      hemi.intensity = isRiotBurning ? 0.75 : (0.65 + warmth * 0.35) * (isRainy ? 0.8 : 1.0);
+      riotGlowLight.intensity = isRiotBurning ? 4.2 + Math.sin(t * 17) * 1.4 + Math.cos(t * 29) * 0.9 : 0;
 
       // Update Clouds & Rain
       cloudsGroup.visible = weather !== 'sunny';
@@ -3483,7 +3605,31 @@ export const Scene3D: React.FC = () => {
         const armL = res.mesh.getObjectByName('armL');
         const armR = res.mesh.getObjectByName('armR');
 
-        if (isSel) {
+        if (isRiotBurning) {
+          // Komplek Warga surge furiously toward the Gapura Komplek entrance protesting & jumping!
+          const rallyX = Math.sin(t * 1.8 + ki * 1.7) * 2.6;
+          const rallyZ = 21.8 + (ki % 3) * 0.65;
+          const dxR = rallyX - res.x;
+          const dzR = rallyZ - res.z;
+          const distR = Math.hypot(dxR, dzR);
+          if (distR > 0.45) {
+            const st = Math.min(distR, 3.6 * komplekDt);
+            res.x += (dxR / distR) * st;
+            res.z += (dzR / distR) * st;
+            res.rot = shortestAngleLerp(res.rot, Math.atan2(dxR, dzR), 1 - Math.exp(-10 * dtFrame));
+          } else {
+            res.rot = shortestAngleLerp(res.rot, Math.PI + Math.sin(t * 5 + ki) * 0.4, 1 - Math.exp(-8 * dtFrame));
+          }
+          res.walkPhase += 14 * komplekDt;
+          const fury = Math.sin(res.walkPhase) * 0.8;
+          if (legL) legL.rotation.x = fury;
+          if (legR) legR.rotation.x = -fury;
+          if (armL) armL.rotation.x = -2.45 + Math.sin(t * 14 + ki) * 0.55;
+          if (armR) armR.rotation.x = -2.45 - Math.sin(t * 14 + ki) * 0.55;
+          res.mesh.position.set(res.x, 0.14 + Math.abs(Math.sin(t * 13 + ki)) * 0.22, res.z);
+          res.mesh.rotation.y = res.rot;
+          res.mesh.rotation.x = 0.08;
+        } else if (isSel) {
           const camH = Math.atan2(camera.position.x - res.x, camera.position.z - res.z);
           res.rot = shortestAngleLerp(res.rot, camH, 1 - Math.exp(-10 * dtFrame));
           if (legL) legL.rotation.x = THREE.MathUtils.lerp(legL.rotation.x, 0, 0.25);
@@ -3597,7 +3743,7 @@ export const Scene3D: React.FC = () => {
           agriDrone.position.set(dockX, droneCurAlt, dockZ);
         }
 
-        const droneShouldFly = weather !== 'rainy' && weather !== 'stormy';
+        const droneShouldFly = weather !== 'rainy' && weather !== 'stormy' && !isRiotBurning;
         const dDt = Math.min(0.06, dtFrame) * (state.speed > 0 ? Math.min(2.2, state.speed) : 0.45);
 
         if (droneShouldFly) {
@@ -3923,7 +4069,25 @@ export const Scene3D: React.FC = () => {
       const armL = farmer.getObjectByName('armL');
       const armR = farmer.getObjectByName('armR');
 
-      if (isMovingVisually) {
+      if (isRiotBurning) {
+        // Farmer panics in front of burning house waving arms overhead!
+        const panicX = curCoords.housePos[0] + Math.sin(t * 3.8) * 1.9;
+        const panicZ = curCoords.housePos[1] + 2.4 + Math.cos(t * 2.5) * 0.5;
+        smoothFarmerX = THREE.MathUtils.lerp(smoothFarmerX, panicX, 1 - Math.exp(-6 * dtFrame));
+        smoothFarmerZ = THREE.MathUtils.lerp(smoothFarmerZ, panicZ, 1 - Math.exp(-6 * dtFrame));
+        smoothFarmerRot = shortestAngleLerp(
+          smoothFarmerRot,
+          Math.atan2(panicX - smoothFarmerX, panicZ - smoothFarmerZ),
+          1 - Math.exp(-8 * dtFrame)
+        );
+        const pSwing = Math.sin(t * 16) * 0.85;
+        if (legL) legL.rotation.x = pSwing;
+        if (legR) legR.rotation.x = -pSwing;
+        if (armL) armL.rotation.x = -2.6 + Math.sin(t * 14) * 0.45;
+        if (armR) armR.rotation.x = -2.6 - Math.sin(t * 14) * 0.45;
+        farmer.position.y = 0.12 + Math.abs(Math.sin(t * 14)) * 0.16;
+        farmer.rotation.x = -0.05;
+      } else if (isMovingVisually) {
         const swing = Math.sin(walkCycle) * 0.62;
         if (legL) legL.rotation.x = swing;
         if (legR) legR.rotation.x = -swing;
@@ -4425,6 +4589,20 @@ export const Scene3D: React.FC = () => {
         npc.pathIdx = 0;
       };
 
+      // Build riot chaos targets (burning buildings + burning vehicles) so EVERY NPC swarms them!
+      const riotChaosTargets: [number, number][] = isRiotBurning
+        ? [
+            curCoords.housePos,
+            curCoords.storagePos,
+            curCoords.processingCenter,
+            curCoords.livestockCenter,
+            curCoords.farmCenter,
+            ...deliveryVehicles
+              .filter((v) => v.mesh.visible && v.state !== 'cooldown')
+              .map((v) => [v.x, v.z] as [number, number]),
+          ]
+        : [];
+
       for (let ni = 0; ni < npcListArr.length; ni++) {
         const npc = npcListArr[ni];
         const isSelected = npc.id === selectedNpcId;
@@ -4438,7 +4616,38 @@ export const Scene3D: React.FC = () => {
         const nArmL = npc.mesh.getObjectByName('armL');
         const nArmR = npc.mesh.getObjectByName('armR');
 
-        if (isSelected) {
+        if (isRiotBurning && riotChaosTargets.length > 0) {
+          // ALL Farm & Village NPCs join the angry riot mob! Sprinting, swarming burning buildings/trucks & raging!
+          const [txBase, tzBase] = riotChaosTargets[ni % riotChaosTargets.length];
+          const orbAng = t * (1.2 + (ni % 3) * 0.35) * (ni % 2 === 0 ? 1 : -1) + ni * 1.4;
+          const orbRad = 2.0 + (ni % 3) * 0.65;
+          const destX = txBase + Math.cos(orbAng) * orbRad;
+          const destZ = tzBase + Math.sin(orbAng) * orbRad;
+          const dxM = destX - npc.x;
+          const dzM = destZ - npc.z;
+          const distM = Math.hypot(dxM, dzM);
+          if (distM > 0.35) {
+            const sprint = Math.min(distM, npc.baseSpeed * 2.55 * npcStepDt);
+            npc.x += (dxM / distM) * sprint;
+            npc.z += (dzM / distM) * sprint;
+            npc.rot = shortestAngleLerp(npc.rot, Math.atan2(dxM, dzM), 1 - Math.exp(-10 * dtFrame));
+          } else {
+            npc.rot = shortestAngleLerp(
+              npc.rot,
+              Math.atan2(txBase - npc.x, tzBase - npc.z),
+              1 - Math.exp(-8 * dtFrame)
+            );
+          }
+          npc.walkPhase += 15 * npcStepDt;
+          const rageSwing = Math.sin(npc.walkPhase) * 0.82;
+          if (nLegL) nLegL.rotation.x = rageSwing;
+          if (nLegR) nLegR.rotation.x = -rageSwing;
+          if (nArmL) nArmL.rotation.x = -2.45 + Math.sin(t * 15 + ni) * 0.55;
+          if (nArmR) nArmR.rotation.x = -2.45 - Math.sin(t * 15 + ni) * 0.55;
+          npc.mesh.position.set(npc.x, 0.14 + Math.abs(Math.sin(t * 13.5 + ni)) * 0.24, npc.z);
+          npc.mesh.rotation.y = npc.rot;
+          npc.mesh.rotation.x = 0.08;
+        } else if (isSelected) {
           const camHeading = Math.atan2(camera.position.x - npc.x, camera.position.z - npc.z);
           npc.rot = shortestAngleLerp(npc.rot, camHeading, 1 - Math.exp(-10 * dtFrame));
           if (nLegL) nLegL.rotation.x = THREE.MathUtils.lerp(nLegL.rotation.x, 0, 0.25);
@@ -4807,6 +5016,43 @@ export const Scene3D: React.FC = () => {
           if (tailL) (tailL.material as THREE.MeshStandardMaterial).emissiveIntensity = intensity;
           if (tailR) (tailR.material as THREE.MeshStandardMaterial).emissiveIntensity = intensity;
         };
+
+        // === RIOT AMBUSH: PASSING VEHICLES ARE STOPPED, ROCKED & SET ON FIRE BY THE MOB! ===
+        if (isRiotBurning) {
+          // Ensure at least 2 vehicles are trapped & burning dramatically on the road even if all were on cooldown!
+          if ((!veh.mesh.visible || veh.state === 'cooldown') && vIdx < 2 && validRoadCells.length > 4) {
+            const pickCell = validRoadCells[Math.floor(((vIdx + 1) * validRoadCells.length) / 3) % validRoadCells.length];
+            veh.x = GRID_ORIGIN_X + pickCell[0] + 0.5;
+            veh.z = GRID_ORIGIN_Z + pickCell[1] + 0.5;
+            veh.rot = vIdx === 0 ? 0.35 : -Math.PI / 2 + 0.28;
+            veh.state = 'loading';
+            veh.curSpeed = 0;
+            veh.mesh.visible = true;
+            veh.mesh.scale.setScalar(1);
+          }
+
+          if (veh.mesh.visible && veh.state !== 'cooldown') {
+            veh.curSpeed = THREE.MathUtils.lerp(veh.curSpeed, 0, 1 - Math.exp(-10 * dtFrame));
+            setBrakeLights(true);
+            const franticFlash = Math.sin(t * 16 + vIdx * 2) > 0;
+            if (blinkerL) blinkerL.visible = franticFlash;
+            if (blinkerR) blinkerR.visible = franticFlash;
+            // Dramatic mob-rocked tilt & jackknifed chassis!
+            const rock = Math.sin(t * 11 + vIdx * 1.9) * 0.045;
+            const tiltSide = vIdx % 2 === 0 ? 0.14 : -0.14;
+            veh.mesh.position.set(veh.x, 0.18 + Math.abs(rock) * 0.4, veh.z);
+            veh.mesh.rotation.y = veh.rot + Math.sin(t * 7 + vIdx) * 0.03;
+            veh.mesh.rotation.z = tiltSide + rock;
+            veh.mesh.rotation.x = Math.cos(t * 9 + vIdx) * 0.035;
+          }
+          return;
+        } else {
+          // Restore upright chassis cleanly once calm!
+          if (veh.mesh.rotation.z !== 0 || veh.mesh.rotation.x !== 0) {
+            veh.mesh.rotation.z = 0;
+            veh.mesh.rotation.x = 0;
+          }
+        }
 
         // Graceful fade-out abort if the player deleted the road right under a moving vehicle!
         if (veh.fadeOutAbort > 0) {
@@ -5509,9 +5755,7 @@ export const Scene3D: React.FC = () => {
         }
       }
 
-      // Animate 3D Riot Fires & Smoke during Penjarahan & Pembakaran
-      const curRiotPhase = state.unrest?.phase ?? 'calm';
-      const isRiotBurning = !state.visiting && (curRiotPhase === 'riot' || curRiotPhase === 'bankrupt');
+      // Animate Full 3D Riot Chaos: 18 Building Fires, Burning Trucks, 16 Torch/Placard Rioters & 140 Flying Embers!
       riotFireGroup.visible = isRiotBurning;
       if (isRiotBurning) {
         const hotspots: [number, number][] = [
@@ -5526,22 +5770,116 @@ export const Scene3D: React.FC = () => {
           [curCoords.storagePos[0] - 1.5, curCoords.storagePos[1] + 1.5],
           [curCoords.processingCenter[0] + 1.5, curCoords.processingCenter[1] + 1.4],
         ];
-        for (let i = 0; i < riotFlames.length; i++) {
-          const fn = riotFlames[i];
-          const [hx, hz] = hotspots[i % hotspots.length];
-          fn.root.position.set(hx, 0.25, hz);
-          const flick = 0.85 + Math.sin(elapsed * 14 + fn.phase) * 0.28;
-          fn.outer.scale.set(0.95 + Math.cos(elapsed * 11 + fn.phase) * 0.18, flick * 1.25, 0.95);
-          fn.inner.scale.set(0.85, 0.9 + Math.sin(elapsed * 18 + fn.phase) * 0.3, 0.85);
-          fn.outer.rotation.y = elapsed * 2.5 + fn.phase;
+        // Include player-placed custom buildings (MBG, KOPDES, Boss HQ, Warung, Factories, etc.) in the inferno!
+        for (let ci = 0; ci < curPlacedList.length && hotspots.length < 18; ci++) {
+          const pb = curPlacedList[ci];
+          const [cx, cz] = customBuildingWorldCenter(pb.kind, pb.gx, pb.gz, pb.rot);
+          hotspots.push([cx, cz]);
+        }
+
+        const animateFlame = (fn: RiotFlameNode, hx: number, hy: number, hz: number, scaleBase = 1.0) => {
+          fn.root.position.set(hx, hy, hz);
+          const flick = 0.85 + Math.sin(elapsed * 16 + fn.phase) * 0.32;
+          fn.outer.scale.set(
+            (0.95 + Math.cos(elapsed * 12 + fn.phase) * 0.2) * scaleBase,
+            flick * 1.3 * scaleBase,
+            0.95 * scaleBase
+          );
+          fn.inner.scale.set(0.85 * scaleBase, (0.9 + Math.sin(elapsed * 20 + fn.phase) * 0.34) * scaleBase, 0.85 * scaleBase);
+          fn.outer.rotation.y = elapsed * 2.8 + fn.phase;
           for (let s = 0; s < fn.smokes.length; s++) {
             const sm = fn.smokes[s];
-            const cycle = (elapsed * 0.85 + fn.phase + s * 0.33) % 1;
-            sm.position.y = 1.8 + cycle * 4.4;
-            sm.position.x = Math.sin(elapsed * 2 + fn.phase + s) * 0.65;
-            const sc = 0.65 + cycle * 1.55;
-            sm.scale.setScalar(sc);
+            const cycle = (elapsed * 0.9 + fn.phase + s * 0.33) % 1;
+            sm.position.y = 1.7 + cycle * 4.8;
+            sm.position.x = Math.sin(elapsed * 2.2 + fn.phase + s) * 0.72;
+            sm.scale.setScalar((0.68 + cycle * 1.65) * scaleBase);
           }
+        };
+
+        for (let i = 0; i < riotFlames.length; i++) {
+          const [hx, hz] = hotspots[i % hotspots.length];
+          animateFlame(riotFlames[i], hx, 0.25, hz, 1.0);
+        }
+
+        // Roaring fires & thick black smoke erupting directly out of every ambushed delivery truck!
+        const burningVehTargets: [number, number][] = [];
+        deliveryVehicles.forEach((veh, vIdx) => {
+          const vf = vehicleFires[vIdx];
+          if (!vf) return;
+          if (veh.mesh.visible && veh.state !== 'cooldown') {
+            vf.root.visible = true;
+            animateFlame(vf, veh.x, 0.62, veh.z, 0.92);
+            burningVehTargets.push([veh.x, veh.z]);
+          } else {
+            vf.root.visible = false;
+          }
+        });
+
+        // Animate 16 Torch & Protest-Placard Rioters swarming burning trucks & buildings!
+        const mobTargets: [number, number][] = [...burningVehTargets, ...hotspots];
+        const mobDt = Math.min(0.06, dtFrame) * (state.speed > 0 ? Math.min(2, state.speed) : 0.7);
+        for (let ri = 0; ri < riotMob.length; ri++) {
+          const rm = riotMob[ri];
+          rm.retargetTimer -= mobDt;
+          if (rm.retargetTimer <= 0 && mobTargets.length > 0) {
+            rm.targetIdx = Math.floor(Math.random() * mobTargets.length);
+            rm.retargetTimer = 2.4 + Math.random() * 3.2;
+          }
+          const [tx, tz] = mobTargets[rm.targetIdx % mobTargets.length] ?? [0, 0];
+          rm.orbitAngle += (ri % 2 === 0 ? 1 : -1) * (1.2 + (ri % 3) * 0.3) * mobDt;
+          const gxM = tx + Math.cos(rm.orbitAngle) * rm.orbitRadius;
+          const gzM = tz + Math.sin(rm.orbitAngle) * rm.orbitRadius;
+          const dx = gxM - rm.x;
+          const dz = gzM - rm.z;
+          const distM = Math.hypot(dx, dz);
+          if (distM > 0.25) {
+            const st = Math.min(distM, rm.speed * mobDt);
+            rm.x += (dx / distM) * st;
+            rm.z += (dz / distM) * st;
+            rm.rot = shortestAngleLerp(rm.rot, Math.atan2(dx, dz), 1 - Math.exp(-9 * dtFrame));
+          } else {
+            rm.rot = shortestAngleLerp(rm.rot, Math.atan2(tx - rm.x, tz - rm.z), 1 - Math.exp(-8 * dtFrame));
+          }
+          rm.phase += 16 * mobDt;
+          const legL = rm.mesh.getObjectByName('legL');
+          const legR = rm.mesh.getObjectByName('legR');
+          const armL = rm.mesh.getObjectByName('armL');
+          const armR = rm.mesh.getObjectByName('armR');
+          const stride = Math.sin(rm.phase) * 0.85;
+          if (legL) legL.rotation.x = stride;
+          if (legR) legR.rotation.x = -stride;
+          if (armL) armL.rotation.x = -2.35 + Math.sin(t * 14 + ri) * 0.5;
+          if (armR) armR.rotation.x = -2.65 + Math.cos(t * 15 + ri) * 0.4;
+          if (rm.torchFlame) {
+            rm.torchFlame.scale.setScalar(0.85 + Math.sin(t * 24 + ri) * 0.35);
+          }
+          rm.mesh.position.set(rm.x, 0.14 + Math.abs(Math.sin(t * 13 + ri)) * 0.24, rm.z);
+          rm.mesh.rotation.y = rm.rot;
+          rm.mesh.rotation.x = 0.08;
+        }
+
+        // Swirling glowing embers drifting up across the burning estate!
+        const eAttr = emberGeo.getAttribute('position') as THREE.BufferAttribute;
+        const eArr = eAttr.array as Float32Array;
+        for (let ei = 0; ei < EMBER_COUNT; ei++) {
+          const ed = emberData[ei];
+          ed.y += ed.vy * dtFrame;
+          ed.x += Math.sin(t * 2.5 + ed.phase) * 0.65 * dtFrame;
+          ed.z += Math.cos(t * 2.1 + ed.phase) * 0.55 * dtFrame;
+          if (ed.y > 9.5) {
+            const [hx, hz] = hotspots[ei % hotspots.length];
+            ed.x = hx + (Math.random() - 0.5) * 4.5;
+            ed.y = 0.4 + Math.random() * 0.8;
+            ed.z = hz + (Math.random() - 0.5) * 4.5;
+          }
+          eArr[ei * 3] = ed.x;
+          eArr[ei * 3 + 1] = ed.y;
+          eArr[ei * 3 + 2] = ed.z;
+        }
+        eAttr.needsUpdate = true;
+      } else {
+        for (let vi = 0; vi < vehicleFires.length; vi++) {
+          vehicleFires[vi].root.visible = false;
         }
       }
 
