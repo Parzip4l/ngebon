@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ngebon-pwa-v8';
+const CACHE_NAME = 'ngebon-pwa-v9';
 const CORE_SHELL = [
   '/',
   '/index.html',

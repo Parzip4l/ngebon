@@ -988,38 +988,115 @@ export const Scene3D: React.FC = () => {
     ];
     let deliveryDispatchCounter = 0;
 
-    // Kampung Rumah Pegawai (Scenic Residential Strip + Paving Village Road + Street Lamps outside full 48x48 south border — 10 spacious slots!)
+    // Kampung Rumah Pegawai -> Komplek Perumahan Warga Nusantara (Gapura, Pos Ronda, Taman Komplek, Lampu Jalan & Warga Hidup!)
     const villageAvenueGroup = new THREE.Group();
     const villageLawn = new THREE.Mesh(
-      new THREE.BoxGeometry(36.8, 0.14, 5.4),
+      new THREE.BoxGeometry(39.6, 0.14, 5.8),
       new THREE.MeshStandardMaterial({ color: '#4d8c37', roughness: 0.92 })
     );
     villageLawn.position.set(0, -0.02, 25.4);
     villageLawn.receiveShadow = true;
     const villageRoad = new THREE.Mesh(
-      new THREE.BoxGeometry(36.2, 0.1, 1.55),
-      new THREE.MeshStandardMaterial({ map: getVillagePathTexture(16, 1), roughness: 0.9 })
+      new THREE.BoxGeometry(38.6, 0.1, 1.55),
+      new THREE.MeshStandardMaterial({ map: getVillagePathTexture(18, 1), roughness: 0.9 })
     );
     villageRoad.position.set(0, 0.04, 23.05);
     villageRoad.receiveShadow = true;
     const villageConnector = new THREE.Mesh(
-      new THREE.BoxGeometry(2.0, 0.1, 3.0),
+      new THREE.BoxGeometry(2.2, 0.1, 3.0),
       new THREE.MeshStandardMaterial({ map: getVillagePathTexture(1, 2), roughness: 0.9 })
     );
     villageConnector.position.set(0, 0.04, 21.6);
     villageAvenueGroup.add(villageLawn, villageRoad, villageConnector);
 
-    for (const lx of [-10, -5, 0, 5, 10]) {
+    // Individual house driveway aprons & ornamental hedges so the komplek feels like a real neighborhood!
+    const drivewayMat = new THREE.MeshStandardMaterial({ color: '#a8a29e', roughness: 0.9 });
+    const hedgeMat = new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.9 });
+    NPC_HOUSE_VILLAGE_SLOTS.forEach(([sx]) => {
+      const apron = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.06, 0.95), drivewayMat);
+      apron.position.set(sx, 0.045, 24.15);
+      apron.receiveShadow = true;
+      const bushL = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), hedgeMat);
+      bushL.position.set(sx - 1.15, 0.24, 24.1);
+      const bushR = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), hedgeMat);
+      bushR.position.set(sx + 1.15, 0.24, 24.1);
+      villageAvenueGroup.add(apron, bushL, bushR);
+    });
+
+    // Gapura Komplek Nusantara at entrance (x = 0, z = 22.15)
+    const gapuraPillarMat = new THREE.MeshStandardMaterial({ color: '#991b1b', roughness: 0.78 });
+    const gapuraGoldMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.5 });
+    const gapL = new THREE.Mesh(new THREE.BoxGeometry(0.26, 2.0, 0.26), gapuraPillarMat);
+    gapL.position.set(-1.3, 1.05, 22.15);
+    const gapR = new THREE.Mesh(new THREE.BoxGeometry(0.26, 2.0, 0.26), gapuraPillarMat);
+    gapR.position.set(1.3, 1.05, 22.15);
+    const gapBeam = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.3, 0.34), gapuraPillarMat);
+    gapBeam.position.set(0, 2.05, 22.15);
+    const gapTrim = new THREE.Mesh(new THREE.BoxGeometry(3.35, 0.1, 0.4), gapuraGoldMat);
+    gapTrim.position.set(0, 2.24, 22.15);
+    villageAvenueGroup.add(gapL, gapR, gapBeam, gapTrim);
+
+    // Pos Ronda / Pos Kamling Komplek (West flank: x = -18.2, z = 25.0)
+    const posRonda = new THREE.Group();
+    const posFloor = new THREE.Mesh(
+      new THREE.BoxGeometry(1.7, 0.16, 1.5),
+      new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.88 })
+    );
+    posFloor.position.y = 0.12;
+    posRonda.add(posFloor);
+    const postMat = new THREE.MeshStandardMaterial({ color: '#92400e', roughness: 0.85 });
+    for (const [px, pz] of [[-0.68, -0.58], [0.68, -0.58], [-0.68, 0.58], [0.68, 0.58]]) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.25, 0.1), postMat);
+      p.position.set(px, 0.8, pz);
+      posRonda.add(p);
+    }
+    const posRoof = new THREE.Mesh(
+      new THREE.ConeGeometry(1.45, 0.65, 4),
+      new THREE.MeshStandardMaterial({ color: '#b91c1c', roughness: 0.78 })
+    );
+    posRoof.rotation.y = Math.PI / 4;
+    posRoof.position.y = 1.72;
+    const posLantern = new THREE.Mesh(
+      new THREE.SphereGeometry(0.11, 8, 8),
+      new THREE.MeshStandardMaterial({ color: '#fef08a', emissive: '#f59e0b', emissiveIntensity: 1.2 })
+    );
+    posLantern.position.set(0, 1.32, 0);
+    posRonda.add(posRoof, posLantern);
+    posRonda.position.set(-18.2, 0.04, 25.0);
+    villageAvenueGroup.add(posRonda);
+
+    // Taman Komplek & Bangku Taman (East flank: x = 18.2, z = 25.1)
+    const parkTree = createLowPolyTree(0.95);
+    parkTree.position.set(18.5, 0.05, 25.7);
+    const parkBench = new THREE.Mesh(
+      new THREE.BoxGeometry(1.25, 0.24, 0.42),
+      new THREE.MeshStandardMaterial({ color: '#92400e', roughness: 0.85 })
+    );
+    parkBench.position.set(17.9, 0.22, 24.4);
+    const flowerColors = ['#f43f5e', '#facc15', '#ec4899', '#a855f7'];
+    flowerColors.forEach((fc, fi) => {
+      const fl = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.15, 0),
+        new THREE.MeshStandardMaterial({ color: fc, roughness: 0.75 })
+      );
+      fl.position.set(17.5 + fi * 0.36, 0.16, 25.05 + (fi % 2) * 0.3);
+      villageAvenueGroup.add(fl);
+    });
+    villageAvenueGroup.add(parkTree, parkBench);
+
+    const villageLampBulbs: THREE.Mesh[] = [];
+    for (const lx of [-15, -10, -5, 5, 10, 15]) {
       const lampPost = new THREE.Mesh(
         new THREE.CylinderGeometry(0.05, 0.06, 1.5, 6),
         new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.6 })
       );
-      lampPost.position.set(lx, 0.8, 22.35);
+      lampPost.position.set(lx, 0.8, 22.25);
       const bulb = new THREE.Mesh(
         new THREE.SphereGeometry(0.11, 8, 8),
         new THREE.MeshStandardMaterial({ color: '#fef08a', emissive: '#f59e0b', emissiveIntensity: 1.0 })
       );
-      bulb.position.set(lx, 1.58, 22.35);
+      bulb.position.set(lx, 1.58, 22.25);
+      villageLampBulbs.push(bulb);
       villageAvenueGroup.add(lampPost, bulb);
     }
     scene.add(villageAvenueGroup);
@@ -1030,6 +1107,30 @@ export const Scene3D: React.FC = () => {
     scene.add(npcHousesGroup);
     clickables.push(npcHousesGroup);
     const npcHouseMap = new Map<string, { level: number; mesh: THREE.Group }>();
+
+    // Dynamic Living Komplek Perumahan Resident NPCs (strolling, jogging, visiting neighbor porches, hanging out at Pos Ronda & Taman!)
+    interface KomplekResident {
+      id: string;
+      profile: NpcProfile;
+      mesh: THREE.Group;
+      ring: THREE.Mesh;
+      x: number;
+      z: number;
+      rot: number;
+      isJogger: boolean;
+      baseSpeed: number;
+      speed: number;
+      walkPhase: number;
+      waitTimer: number;
+      idleMode: 'chat' | 'yard' | 'stroll_look' | 'wave';
+      idleBaseRot: number;
+      subQueue: [number, number][];
+    }
+    const komplekNpcGroup = new THREE.Group();
+    scene.add(komplekNpcGroup);
+    clickables.push(komplekNpcGroup);
+    const komplekNpcMap = new Map<string, KomplekResident>();
+    let lastKomplekSig = '';
 
     // Smart Farming 3D IoT Visuals (Quadcopter Agri-Drone + Landing Pad + Moisture/Telemetry Sensors + Smart Grid!)
     const iotGroup = new THREE.Group();
@@ -3108,6 +3209,307 @@ export const Scene3D: React.FC = () => {
         if (!activeHouseIds.has(sid)) {
           npcHousesGroup.remove(entry.mesh);
           npcHouseMap.delete(sid);
+        }
+      }
+
+      // Dynamic Komplek Street Lamp brightness based on dusk/night/rain!
+      villageLampBulbs.forEach((b) => {
+        const bm = b.material as THREE.MeshStandardMaterial;
+        bm.emissiveIntensity = warmLightsOn ? 1.85 : 0.45;
+      });
+
+      // === LIVING KOMPLEK PERUMAHAN WARGA NPCs (Strolling, Jogging, Porch Gardening, Pos Ronda & Neighbor Chat!) ===
+      const builtHouseStaff = curStaffList.filter((st) => st.houseLevel > 0);
+      const komplekSig = builtHouseStaff.map((s) => `${s.id}:${s.houseSlotIdx}:${s.houseLevel}`).join('|');
+      if (komplekSig !== lastKomplekSig) {
+        lastKomplekSig = komplekSig;
+        const baseResidents: {
+          id: string;
+          role: NpcRole;
+          variant: number;
+          name: string;
+          title: string;
+          emoji: string;
+          quote: string;
+          accentHex: string;
+          isJogger: boolean;
+          homeX: number;
+        }[] = [
+          {
+            id: 'komplek_pak_rt',
+            role: 'satpam',
+            variant: 10,
+            name: 'Pak RT Hendra',
+            title: 'Ketua RT & Ronda Komplek',
+            emoji: '🏘️',
+            quote: 'Komplek pegawai makin ramai dan asri Bos! Setiap malam ronda keliling aman terkendali.',
+            accentHex: '#0ea5e9',
+            isJogger: false,
+            homeX: -16.8,
+          },
+          {
+            id: 'komplek_bu_rina',
+            role: 'penjaga_warung',
+            variant: 11,
+            name: 'Bu Rina',
+            title: 'Warga Komplek & Ibu PKK',
+            emoji: '💐',
+            quote: 'Pagi-pagi enak jalan santai di boulevard komplek sambil sapa tetangga!',
+            accentHex: '#ec4899',
+            isJogger: false,
+            homeX: 16.5,
+          },
+          {
+            id: 'komplek_jogger',
+            role: 'warga',
+            variant: 12,
+            name: 'Mas Bagas',
+            title: 'Warga Komplek • Jogging Rutin',
+            emoji: '🏃',
+            quote: 'Jalan kompleknya mulus, cocok banget buat lari pagi sebelum kerja di kebun!',
+            accentHex: '#22c55e',
+            isJogger: true,
+            homeX: 0,
+          },
+        ];
+
+        // Add up to 6 dynamic resident family members / off-duty staff living in built komplek houses!
+        const residentNames = ['Mbak Nisa', 'Kang Dedi', 'Bu Lilis', 'Mas Fajar', 'Mbak Wulan', 'Pak Bambang'];
+        const residentQuotes = [
+          'Rumah di komplek pegawai nyaman banget, dekat sama kebun & taman!',
+          'Lagi nyapu teras sekalian mampir ngobrol sama tetangga sebelah.',
+          'Sore-sore enaknya nongkrong santai di bangku taman komplek!',
+          'Terima kasih Bos, sejak kerja di sini keluarga kami punya rumah layak di komplek!',
+        ];
+        builtHouseStaff.slice(0, 6).forEach((st, idx) => {
+          const [hx] = NPC_HOUSE_VILLAGE_SLOTS[st.houseSlotIdx % NPC_HOUSE_VILLAGE_SLOTS.length];
+          baseResidents.push({
+            id: `komplek_res_${st.id}`,
+            role: idx % 2 === 0 ? 'warga' : 'penjaga_warung',
+            variant: 20 + idx,
+            name: residentNames[idx % residentNames.length],
+            title: `Keluarga ${st.name.split(' ').slice(0, 2).join(' ')} (Kavling #${st.houseSlotIdx + 1})`,
+            emoji: '🏡',
+            quote: residentQuotes[idx % residentQuotes.length],
+            accentHex: STAFF_ROLES[st.role]?.accentHex ?? '#10b981',
+            isJogger: false,
+            homeX: hx,
+          });
+        });
+
+        const desiredKomplekIds = new Set(baseResidents.map((r) => r.id));
+        for (const [kid, kNpc] of komplekNpcMap.entries()) {
+          if (!desiredKomplekIds.has(kid)) {
+            komplekNpcGroup.remove(kNpc.mesh);
+            komplekNpcMap.delete(kid);
+          }
+        }
+
+        baseResidents.forEach((spec, idx) => {
+          if (komplekNpcMap.has(spec.id)) return;
+          const profile: NpcProfile = {
+            id: spec.id,
+            role: spec.role,
+            name: spec.name,
+            title: spec.title,
+            emoji: spec.emoji,
+            workplace: 'Komplek Perumahan Warga Nusantara',
+            status: spec.isJogger ? 'Jogging sehat di boulevard komplek' : 'Bersosialisasi & merawat halaman komplek',
+            specialty: 'Menghidupkan suasana komplek perumahan pegawai & warga Nusantara.',
+            quote: spec.quote,
+            accentHex: spec.accentHex,
+          };
+          const mesh = createNpcMesh(spec.role, spec.variant);
+          const hitbox = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.46, 0.46, 1.38, 8),
+            new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.0, depthWrite: false })
+          );
+          hitbox.position.y = 0.68;
+          mesh.add(hitbox);
+
+          const ring = new THREE.Mesh(
+            new THREE.RingGeometry(0.36, 0.48, 20),
+            new THREE.MeshBasicMaterial({ color: '#facc15', side: THREE.DoubleSide })
+          );
+          ring.rotation.x = -Math.PI / 2;
+          ring.position.y = 0.03;
+          ring.visible = false;
+          mesh.add(ring);
+
+          tagEntity(mesh, { kind: 'npc', npc: profile });
+          const startX = THREE.MathUtils.clamp(spec.homeX + (idx % 2 === 0 ? -0.4 : 0.4), -17.5, 17.5);
+          const startZ = 23.05 + ((idx % 3) - 1) * 0.28;
+          mesh.position.set(startX, 0.14, startZ);
+          komplekNpcGroup.add(mesh);
+
+          komplekNpcMap.set(spec.id, {
+            id: spec.id,
+            profile,
+            mesh,
+            ring,
+            x: startX,
+            z: startZ,
+            rot: idx % 2 === 0 ? Math.PI / 2 : -Math.PI / 2,
+            isJogger: spec.isJogger,
+            baseSpeed: spec.isJogger ? 2.35 : 1.15 + (idx % 3) * 0.16,
+            speed: spec.isJogger ? 2.35 : 1.2,
+            walkPhase: idx * 1.9,
+            waitTimer: spec.isJogger ? 0.3 : 0.5 + Math.random() * 2.0,
+            idleMode: 'stroll_look',
+            idleBaseRot: 0,
+            subQueue: [],
+          });
+        });
+      }
+
+      // 60 FPS Dynamic Komplek Resident Roaming, Porch Visits, Jogging & Neighbor Chatting!
+      const komplekArr = Array.from(komplekNpcMap.values());
+      const komplekDt = Math.min(0.08, dtFrame) * (state.speed > 0 ? Math.min(2, state.speed) : 0.45);
+      const selectedKomplekId = state.selected?.kind === 'npc' ? state.selected.npc.id : null;
+
+      const assignNextKomplekTrip = (res: KomplekResident) => {
+        const laneZ = 22.75 + Math.random() * 0.72; // Safe boulevard walking band (22.75..23.47)
+        const queue: [number, number][] = [];
+        // If currently on a house porch (z > 23.65), step out cleanly onto boulevard sidewalk first!
+        if (res.z > 23.65) {
+          queue.push([res.x, laneZ]);
+        }
+
+        if (res.isJogger) {
+          // Jogger runs briskly between West Pos Ronda (-16.8) and East Taman Komplek (+16.8)!
+          const targetX = res.x < 0 ? 14.5 + Math.random() * 2.5 : -14.5 - Math.random() * 2.5;
+          queue.push([targetX, 22.85 + Math.random() * 0.4]);
+          res.waitTimer = 0.5 + Math.random() * 1.1;
+          res.idleMode = 'stroll_look';
+        } else {
+          const roll = Math.random();
+          if (roll < 0.45 && builtHouseStaff.length > 0) {
+            // Visit a built house front porch (tending yard / greeting neighbor!)
+            const pick = builtHouseStaff[Math.floor(Math.random() * builtHouseStaff.length)];
+            const [hx] = NPC_HOUSE_VILLAGE_SLOTS[pick.houseSlotIdx % NPC_HOUSE_VILLAGE_SLOTS.length];
+            const porchX = hx + (Math.random() - 0.5) * 0.7;
+            queue.push([porchX, laneZ]);
+            queue.push([porchX, 23.95 + Math.random() * 0.16]);
+            res.idleMode = Math.random() < 0.55 ? 'yard' : 'wave';
+          } else if (roll < 0.65) {
+            // Hang out at Pos Ronda Komplek (West) or Taman Komplek (East)
+            const goWest = Math.random() < 0.5;
+            const tx = goWest ? -17.3 + Math.random() * 1.1 : 16.6 + Math.random() * 1.1;
+            queue.push([tx, laneZ]);
+            queue.push([tx, 23.75]);
+            res.idleMode = 'chat';
+          } else if (roll < 0.78) {
+            // Walk up to the Gapura Komplek entrance to greet passers-by!
+            const gxE = (Math.random() - 0.5) * 1.2;
+            queue.push([gxE, laneZ]);
+            queue.push([gxE, 21.85]);
+            res.idleMode = 'wave';
+          } else {
+            // Casual neighborhood stroll along the boulevard
+            const tx = THREE.MathUtils.clamp(res.x + (Math.random() - 0.5) * 14, -16.5, 16.5);
+            queue.push([tx, laneZ]);
+            res.idleMode = 'stroll_look';
+          }
+          res.waitTimer = 1.4 + Math.random() * 3.2;
+        }
+        res.speed = res.baseSpeed * (0.88 + Math.random() * 0.24);
+        res.idleBaseRot = res.rot;
+        res.subQueue = queue;
+      };
+
+      for (let ki = 0; ki < komplekArr.length; ki++) {
+        const res = komplekArr[ki];
+        const isSel = res.id === selectedKomplekId;
+        res.ring.visible = isSel;
+        if (isSel) res.ring.scale.setScalar(1 + Math.sin(t * 5) * 0.08);
+
+        const legL = res.mesh.getObjectByName('legL');
+        const legR = res.mesh.getObjectByName('legR');
+        const armL = res.mesh.getObjectByName('armL');
+        const armR = res.mesh.getObjectByName('armR');
+
+        if (isSel) {
+          const camH = Math.atan2(camera.position.x - res.x, camera.position.z - res.z);
+          res.rot = shortestAngleLerp(res.rot, camH, 1 - Math.exp(-10 * dtFrame));
+          if (legL) legL.rotation.x = THREE.MathUtils.lerp(legL.rotation.x, 0, 0.25);
+          if (legR) legR.rotation.x = THREE.MathUtils.lerp(legR.rotation.x, 0, 0.25);
+          if (armL) armL.rotation.x = THREE.MathUtils.lerp(armL.rotation.x, 0, 0.25);
+          if (armR) armR.rotation.x = -0.7 + Math.sin(t * 6.5) * 0.35;
+          res.mesh.position.set(res.x, 0.14, res.z);
+          res.mesh.rotation.y = res.rot;
+          res.mesh.rotation.x = 0;
+        } else if (res.waitTimer > 0) {
+          res.waitTimer -= komplekDt;
+          if (legL) legL.rotation.x = THREE.MathUtils.lerp(legL.rotation.x, 0, 0.2);
+          if (legR) legR.rotation.x = THREE.MathUtils.lerp(legR.rotation.x, 0, 0.2);
+
+          // Check if another Komplek neighbor is nearby -> turn & chat!
+          let neighbor: KomplekResident | null = null;
+          for (let kj = 0; kj < komplekArr.length; kj++) {
+            if (kj === ki) continue;
+            if (Math.hypot(komplekArr[kj].x - res.x, komplekArr[kj].z - res.z) < 2.2) {
+              neighbor = komplekArr[kj];
+              break;
+            }
+          }
+
+          if (neighbor) {
+            const nh = Math.atan2(neighbor.x - res.x, neighbor.z - res.z);
+            res.rot = shortestAngleLerp(res.rot, nh, 1 - Math.exp(-7 * dtFrame));
+            if (armL) armL.rotation.x = THREE.MathUtils.lerp(armL.rotation.x, -0.35 + Math.sin(t * 4.5 + ki) * 0.22, 0.2);
+            if (armR) armR.rotation.x = THREE.MathUtils.lerp(armR.rotation.x, -0.45 - Math.sin(t * 4.5 + ki) * 0.25, 0.2);
+          } else if (res.idleMode === 'yard') {
+            // Sweeping / tending house front yard!
+            res.rot = shortestAngleLerp(res.rot, 0, 1 - Math.exp(-5 * dtFrame));
+            const sw = Math.sin(t * 5.4 + ki) * 0.34;
+            if (armL) armL.rotation.x = THREE.MathUtils.lerp(armL.rotation.x, -0.65 + sw, 0.22);
+            if (armR) armR.rotation.x = THREE.MathUtils.lerp(armR.rotation.x, -0.65 - sw, 0.22);
+            res.mesh.rotation.x = THREE.MathUtils.lerp(res.mesh.rotation.x, 0.1, 0.2);
+          } else if (res.idleMode === 'wave') {
+            if (armL) armL.rotation.x = THREE.MathUtils.lerp(armL.rotation.x, 0, 0.2);
+            if (armR) armR.rotation.x = THREE.MathUtils.lerp(armR.rotation.x, -0.65 + Math.sin(t * 6 + ki) * 0.3, 0.22);
+            res.mesh.rotation.x = THREE.MathUtils.lerp(res.mesh.rotation.x, 0, 0.2);
+          } else {
+            const look = res.idleBaseRot + Math.sin(t * 1.2 + ki) * 0.55;
+            res.rot = shortestAngleLerp(res.rot, look, 1 - Math.exp(-4 * dtFrame));
+            if (armL) armL.rotation.x = THREE.MathUtils.lerp(armL.rotation.x, 0, 0.2);
+            if (armR) armR.rotation.x = THREE.MathUtils.lerp(armR.rotation.x, 0, 0.2);
+            res.mesh.rotation.x = THREE.MathUtils.lerp(res.mesh.rotation.x, 0, 0.2);
+          }
+          res.mesh.position.set(res.x, 0.14 + Math.sin(t * 2.4 + ki) * 0.008, res.z);
+          res.mesh.rotation.y = res.rot;
+        } else {
+          if (res.subQueue.length === 0) {
+            assignNextKomplekTrip(res);
+          }
+          const tgt = res.subQueue[0];
+          if (tgt) {
+            const dx = tgt[0] - res.x;
+            const dz = tgt[1] - res.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist > 0.14) {
+              const step = Math.min(dist, res.speed * komplekDt);
+              res.x += (dx / dist) * step;
+              res.z += (dz / dist) * step;
+              res.rot = shortestAngleLerp(res.rot, Math.atan2(dx, dz), 1 - Math.exp(-10 * dtFrame));
+              const cadence = res.isJogger ? 5.6 : 4.2;
+              res.walkPhase += res.speed * cadence * komplekDt;
+              const swing = Math.sin(res.walkPhase) * (res.isJogger ? 0.78 : 0.54);
+              if (legL) legL.rotation.x = swing;
+              if (legR) legR.rotation.x = -swing;
+              if (armL) armL.rotation.x = res.isJogger ? -0.45 - swing * 0.75 : -swing * 0.65;
+              if (armR) armR.rotation.x = res.isJogger ? -0.45 + swing * 0.75 : swing * 0.65;
+              res.mesh.rotation.x = THREE.MathUtils.lerp(res.mesh.rotation.x, res.isJogger ? 0.1 : 0.03, 0.2);
+              const bounce = Math.abs(Math.cos(res.walkPhase)) * (res.isJogger ? 0.065 : 0.032);
+              res.mesh.position.set(res.x, 0.14 + bounce, res.z);
+              res.mesh.rotation.y = res.rot;
+            } else {
+              res.subQueue.shift();
+              if (res.subQueue.length === 0) {
+                assignNextKomplekTrip(res);
+              }
+            }
+          }
         }
       }
 
