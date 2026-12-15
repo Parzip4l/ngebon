@@ -455,6 +455,15 @@ export function createInitialSnapshot(farmName = 'Kebun Nusantara'): GameSnapsho
     iotUnlocked: { ...DEFAULT_IOT_UNLOCKED },
     finance: { ...DEFAULT_FINANCE_STATS, history: [] },
     lastPayrollMonthKey: '2026-0',
+    unrest: {
+      level: 8,
+      phase: 'calm',
+      phaseElapsed: 0,
+      lastProvocation: '',
+      canCalmDuringProtest: true,
+      riotReport: null,
+      bankruptcyCount: 0,
+    },
     lastSavedAt: Date.now(),
   };
 }

@@ -14,6 +14,7 @@ import { Scene2D } from './components/Scene2D';
 import { Scene3D } from './components/Scene3D';
 import { SuperadminPage } from './components/SuperadminPage';
 import { TopHud } from './components/TopHud';
+import { UnrestModals } from './components/UnrestModals';
 import { VisitBanner } from './components/VisitBanner';
 import { createInitialSnapshot } from './game/initialState';
 import { useGameStore } from './game/store';
@@ -513,6 +514,7 @@ export const App: React.FC = () => {
           <BottomDock />
           <ManagementModal />
           <CelebrationModals />
+          <UnrestModals />
           <ItemInfoModal />
           <CoopModal user={user} serverOnline={serverOnline} />
         </>

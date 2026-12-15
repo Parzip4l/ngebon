@@ -112,10 +112,12 @@ import {
   OuterParcelUsage,
   PenTier,
   PlacedBuilding,
+  RiotReport,
   RoadStyle,
   SelectedEntity,
   SimSpeed,
   StaffRoleId,
+  UnrestState,
   ViewMode,
   WeatherType,
   VisitingSession,
@@ -124,7 +126,7 @@ import {
 
 export type LabelDisplayMode = 'all' | 'smart' | 'hidden';
 
-const LABEL_MODE_KEY = 'ngebon_label_mode';
+const LABEL_MODE_KEY = 'ngebon_label_mode_v2';
 function readSavedLabelMode(): LabelDisplayMode {
   try {
     const v = window.localStorage.getItem(LABEL_MODE_KEY);
@@ -132,8 +134,18 @@ function readSavedLabelMode(): LabelDisplayMode {
   } catch {
     // ignore storage errors
   }
-  return 'smart';
+  return 'hidden';
 }
+
+const DEFAULT_UNREST: UnrestState = {
+  level: 8,
+  phase: 'calm',
+  phaseElapsed: 0,
+  lastProvocation: '',
+  canCalmDuringProtest: true,
+  riotReport: null,
+  bankruptcyCount: 0,
+};
 
 export interface ToastMessage {
   id: string;
@@ -177,6 +189,7 @@ interface GameStore extends GameSnapshot {
   pendingLevelUp: LevelUpModalData | null;
   pendingAnnualReport: AnnualFinanceReport | null;
   inspectedItemId: ItemId | null;
+  hiddenPromptOpen: boolean;
   dirty: boolean;
 
   // Visiting a Friend's 3D Farm!
@@ -337,6 +350,15 @@ interface GameStore extends GameSnapshot {
   getEffectiveBuyPrice: (itemId: ItemId) => number;
   getEffectiveSellPrice: (itemId: ItemId) => number;
 
+  // Keresahan Warga, Hidden Prompt & Kerusuhan Bangkrut Total
+  setHiddenPromptOpen: (open: boolean) => void;
+  provokeCitizens: (
+    kind: 'gossip_salary' | 'pit_mandor' | 'total_riot' | 'custom',
+    customText?: string
+  ) => void;
+  calmCitizens: () => void;
+  confirmBankruptcyReset: () => void;
+
   // Persistence
   exportSnapshot: () => GameSnapshot;
   loadSnapshot: (snap: GameSnapshot, applyOffline?: boolean) => void;
@@ -443,6 +465,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   pendingLevelUp: null,
   pendingAnnualReport: null,
   inspectedItemId: null,
+  hiddenPromptOpen: false,
   dirty: false,
 
   startVisitingFriend: (
@@ -2517,6 +2540,239 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
 
+    // === METERAN KERESAHAN WARGA (ORGANIK + 3-FASE KERUSUHAN & PENJARAHAN) ===
+    let nextUnrest: UnrestState = {
+      ...DEFAULT_UNREST,
+      ...(state.unrest ?? {}),
+    };
+    let nextPalmEstate = palmEstate;
+    let nextPlacedAfterRiot = nextPlacedBuildings;
+    let nextStaffAfterRiot = nextStaff;
+    let riotForcedSpeed: SimSpeed | null = null;
+    const unrestToasts: { text: string; tone: 'warn' | 'info' | 'success' }[] = [];
+
+    if (!state.visiting) {
+      if (nextUnrest.phase === 'calm') {
+        const staffCount = nextStaffAfterRiot.length;
+        const avgMorale =
+          staffCount > 0
+            ? nextStaffAfterRiot.reduce((sum, st) => sum + st.morale, 0) / staffCount
+            : 85;
+        const monthlyPayroll = nextStaffAfterRiot.reduce(
+          (sum, st) => sum + st.monthlySalary,
+          0
+        );
+        const calmingBuildings = nextPlacedAfterRiot.filter(
+          (b) =>
+            b.kind === 'mushola' ||
+            b.kind === 'gazebo' ||
+            b.kind === 'mbg_kitchen' ||
+            b.kind === 'kopdes_office'
+        ).length;
+
+        let driftPerSec = 0;
+        if (staffCount === 0 && nextPlacedAfterRiot.length < 3) {
+          driftPerSec -= 0.08;
+        }
+        if (staffCount > 0 && avgMorale < 58) {
+          driftPerSec += 0.35;
+        }
+        if (staffCount >= 2 && nextCoins < monthlyPayroll) {
+          driftPerSec += 0.48;
+        }
+        if (marketEvent === 'mafia_pupuk' || marketEvent === 'tengkulak_mentah') {
+          driftPerSec += 0.24;
+        }
+        if (climateAnomaly === 'el_nino') {
+          driftPerSec += 0.18;
+        }
+        if (
+          (nextPlacedAfterRiot.length >= 4 || nextPalmEstate.unlocked) &&
+          calmingBuildings === 0
+        ) {
+          driftPerSec += 0.16;
+        }
+        driftPerSec -= Math.min(0.38, calmingBuildings * 0.13);
+        if (staffCount > 0 && avgMorale >= 82) {
+          driftPerSec -= 0.12;
+        }
+
+        const prevLvl = nextUnrest.level;
+        const nextLvl = Math.max(0, Math.min(100, prevLvl + driftPerSec * dt));
+        nextUnrest = { ...nextUnrest, level: nextLvl };
+
+        if (prevLvl < 75 && nextLvl >= 75) {
+          unrestToasts.push({
+            text: '⚠️ Keresahan warga tinggi (75%)! Tenangkan warga atau bangun fasilitas sosial sebelum pecah kerusuhan!',
+            tone: 'warn',
+          });
+        }
+        if (nextLvl >= 100) {
+          nextUnrest = {
+            ...nextUnrest,
+            level: 100,
+            phase: 'protest',
+            phaseElapsed: 0,
+            canCalmDuringProtest: true,
+            lastProvocation:
+              nextUnrest.lastProvocation ||
+              'Keresahan warga memuncak karena krisis ekonomi & kesejahteraan!',
+          };
+          newsFeed = [
+            {
+              id: makeUid('news'),
+              dateLabel: cal.formattedDate,
+              emoji: '🔥',
+              headline: 'KERESAHAN WARGA MELEDAK! Massa mulai berkumpul di depan Gapura!',
+              detail:
+                'Warga memprotes kondisi kebun dan harga pasar. Segera tenangkan warga sebelum kerusuhan pecah!',
+              tone: 'warn' as const,
+            },
+            ...newsFeed,
+          ].slice(0, 8);
+          unrestToasts.push({
+            text: '🚨 WARGA MULAI DEMO! Segera tenangkan warga sebelum terjadi pembakaran & penjarahan!',
+            tone: 'warn',
+          });
+          soundEngine.playSfx('error');
+        }
+      } else if (nextUnrest.phase === 'protest') {
+        const nextElapsed = nextUnrest.phaseElapsed + deltaSeconds;
+        if (nextElapsed >= 9) {
+          const initReport: RiotReport = {
+            triggerReason:
+              nextUnrest.lastProvocation || 'Keresahan warga meledak menjadi kerusuhan massal!',
+            startedAtCoins: nextCoins,
+            coinsLost: 0,
+            itemsLooted: 0,
+            buildingsBurned: 0,
+            palmHectaresBurned: 0,
+            staffFled: 0,
+          };
+          nextUnrest = {
+            ...nextUnrest,
+            phase: 'riot',
+            phaseElapsed: 0,
+            riotReport: initReport,
+          };
+          newsFeed = [
+            {
+              id: makeUid('news'),
+              dateLabel: cal.formattedDate,
+              emoji: '🔥',
+              headline: 'KERUSUHAN PECAH! Penjarahan & pembakaran melanda seluruh kebun!',
+              detail:
+                'Massa yang terhasut menjarah gudang, membakar bangunan, dan menguras kas kebun!',
+              tone: 'warn' as const,
+            },
+            ...newsFeed,
+          ].slice(0, 8);
+          unrestToasts.push({
+            text: '🔥 PEMBAKARAN & PENJARAHAN DIMULAI! Semua aset kebun sedang dijarah habis!',
+            tone: 'warn',
+          });
+          soundEngine.playSfx('error');
+        } else {
+          nextUnrest = { ...nextUnrest, phaseElapsed: nextElapsed };
+        }
+      } else if (nextUnrest.phase === 'riot') {
+        const prevElapsed = nextUnrest.phaseElapsed;
+        const nextElapsed = prevElapsed + deltaSeconds;
+        const report: RiotReport = nextUnrest.riotReport
+          ? { ...nextUnrest.riotReport }
+          : {
+              triggerReason: nextUnrest.lastProvocation || 'Kerusuhan massal!',
+              startedAtCoins: nextCoins,
+              coinsLost: 0,
+              itemsLooted: 0,
+              buildingsBurned: 0,
+              palmHectaresBurned: 0,
+              staffFled: 0,
+            };
+
+        if (nextCoins > 0) {
+          const drainFrac = Math.min(1, deltaSeconds * 0.22);
+          const drain = Math.max(Math.ceil(nextCoins * drainFrac), Math.min(nextCoins, 50000));
+          const actualDrain = Math.min(nextCoins, drain);
+          nextCoins -= actualDrain;
+          report.coinsLost += actualDrain;
+        }
+
+        if (Math.floor(nextElapsed / 1.1) > Math.floor(prevElapsed / 1.1)) {
+          const invCopy = { ...nextInventory };
+          let lootedNow = 0;
+          (Object.keys(invCopy) as ItemId[]).forEach((k) => {
+            const qty = invCopy[k] ?? 0;
+            if (qty > 0) {
+              const take = Math.max(1, Math.ceil(qty * 0.35));
+              invCopy[k] = Math.max(0, qty - take);
+              lootedNow += Math.min(qty, take);
+            }
+          });
+          if (lootedNow > 0) {
+            nextInventory = invCopy;
+            report.itemsLooted += lootedNow;
+          }
+
+          if (nextPlacedAfterRiot.length > 0) {
+            nextPlacedAfterRiot = nextPlacedAfterRiot.slice(0, -1);
+            report.buildingsBurned += 1;
+          }
+
+          if (nextPalmEstate.unlocked && nextPalmEstate.hectares > 0) {
+            const burnHa = Math.max(1, Math.ceil(nextPalmEstate.hectares * 0.28));
+            const actualBurn = Math.min(nextPalmEstate.hectares, burnHa);
+            nextPalmEstate = {
+              ...nextPalmEstate,
+              hectares: Math.max(0, nextPalmEstate.hectares - actualBurn),
+              harvestProgress: 0,
+            };
+            report.palmHectaresBurned += actualBurn;
+          }
+
+          if (nextStaffAfterRiot.length > 0) {
+            nextStaffAfterRiot = nextStaffAfterRiot.slice(0, -1);
+            report.staffFled += 1;
+          }
+        }
+
+        if (nextElapsed >= 15) {
+          if (nextCoins > 0) {
+            report.coinsLost += nextCoins;
+            nextCoins = 0;
+          }
+          (Object.keys(nextInventory) as ItemId[]).forEach((k) => {
+            const q = nextInventory[k] ?? 0;
+            if (q > 0) report.itemsLooted += q;
+          });
+          nextInventory = {};
+          report.buildingsBurned += nextPlacedAfterRiot.length;
+          nextPlacedAfterRiot = [];
+          if (nextPalmEstate.unlocked && nextPalmEstate.hectares > 0) {
+            report.palmHectaresBurned += nextPalmEstate.hectares;
+            nextPalmEstate = { ...nextPalmEstate, hectares: 0, harvestProgress: 0 };
+          }
+          report.staffFled += nextStaffAfterRiot.length;
+          nextStaffAfterRiot = [];
+
+          nextUnrest = {
+            ...nextUnrest,
+            phase: 'bankrupt',
+            phaseElapsed: 15,
+            riotReport: report,
+          };
+          riotForcedSpeed = 0;
+          soundEngine.playSfx('error');
+        } else {
+          nextUnrest = {
+            ...nextUnrest,
+            phaseElapsed: nextElapsed,
+            riotReport: report,
+          };
+        }
+      }
+    }
+
     set({
       day,
       timeOfDay,
@@ -2533,17 +2789,19 @@ export const useGameStore = create<GameStore>((set, get) => ({
       ponds,
       outerParcels,
       processingJobs,
-      palmEstate,
+      palmEstate: nextPalmEstate,
       farmhouse: nextFarmhouse,
       storageLevel: nextStorageLevel,
       pens: nextPens,
       facilityLevels: nextFacilityLevels,
-      placedBuildings: nextPlacedBuildings,
+      placedBuildings: nextPlacedAfterRiot,
       activeUpgrades: remainingUpgrades,
       farmer,
-      staff: nextStaff,
+      staff: nextStaffAfterRiot,
       finance: nextFinance,
       lastPayrollMonthKey: nextPayrollMonthKey,
+      unrest: nextUnrest,
+      ...(riotForcedSpeed !== null ? { speed: riotForcedSpeed, dirty: true } : {}),
       ...(completedUpgradeMsgs.length > 0 ? { dirty: true } : {}),
       ...(nextCoins !== state.coins ? { coins: nextCoins } : {}),
       ...(nextInventory !== state.inventory ? { inventory: nextInventory } : {}),
@@ -2559,6 +2817,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
           }
         : {}),
     });
+
+    unrestToasts.forEach((ut) => get().pushToast(ut.text, ut.tone));
 
     if (completedUpgradeMsgs.length > 0) {
       soundEngine.playSfx('upgrade');
@@ -3860,6 +4120,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       iotUnlocked: s.iotUnlocked ?? { ...DEFAULT_IOT_UNLOCKED },
       finance: s.finance ?? { ...DEFAULT_FINANCE_STATS, history: [] },
       lastPayrollMonthKey: s.lastPayrollMonthKey ?? '2026-0',
+      unrest: s.unrest ?? { ...DEFAULT_UNREST },
       lastSavedAt: Date.now(),
     };
   },
@@ -3947,6 +4208,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
         annualReports: Array.isArray(snap.finance?.annualReports) ? snap.finance.annualReports : [],
       },
       lastPayrollMonthKey: snap.lastPayrollMonthKey ?? '2026-0',
+      unrest: {
+        ...DEFAULT_UNREST,
+        ...(snap.unrest ?? {}),
+      },
       farmhouse: {
         ...defaultHouse,
         ...(snap.farmhouse ?? {}),
@@ -3982,6 +4247,179 @@ export const useGameStore = create<GameStore>((set, get) => ({
         get().applyOfflineProgress(elapsedSec);
       }
     }
+  },
+
+  setHiddenPromptOpen: (hiddenPromptOpen) => set({ hiddenPromptOpen }),
+
+  provokeCitizens: (kind, customText) => {
+    const s = get();
+    if (s.visiting) {
+      s.pushToast('Tidak bisa menghasut di kebun teman!', 'warn');
+      return;
+    }
+    const cur: UnrestState = { ...DEFAULT_UNREST, ...(s.unrest ?? {}) };
+    if (cur.phase === 'riot' || cur.phase === 'bankrupt') {
+      s.pushToast('🔥 Kerusuhan sudah pecah! Tidak bisa dihentikan lagi!', 'warn');
+      return;
+    }
+    const cal = getIndonesianCalendar(s.day);
+    let delta = 25;
+    let headline = 'Bisikan provokator menyebar di desa!';
+    let detail = 'Warga mulai saling curiga dan mengeluh soal kebun.';
+    let forceTotal = false;
+
+    if (kind === 'gossip_salary') {
+      delta = 28;
+      headline = 'GOSIP LIAR: Isu gaji pegawai nunggak & bos pelit menyebar!';
+      detail = 'Warga komplek mulai kasak-kusuk di warung dan Pos Ronda.';
+    } else if (kind === 'pit_mandor') {
+      delta = 48;
+      headline = 'ADU DOMBA: Warga komplek bentrok argumen dengan mandor kebun!';
+      detail = 'Suasana memanas! Kerumunan mulai terbentuk di dekat Gapura.';
+    } else if (kind === 'total_riot') {
+      delta = 100;
+      forceTotal = true;
+      headline = 'HASUTAN TOTAL! Provokator membakar emosi seluruh warga desa!';
+      detail = 'Massa tidak terkendali dan bersiap menjarah & membakar kebun!';
+    } else {
+      const clean = (customText ?? '').trim();
+      const lower = clean.toLowerCase();
+      const extreme =
+        lower.includes('bakar') ||
+        lower.includes('jarah') ||
+        lower.includes('rusuh') ||
+        lower.includes('bangkrut') ||
+        lower.includes('hasut total') ||
+        lower.includes('hancur');
+      delta = extreme ? 100 : 38;
+      forceTotal = extreme;
+      headline = clean
+        ? `BISIKAN RAHASIA: "${clean.slice(0, 72)}"`
+        : 'BISIKAN RAHASIA menyulut emosi warga desa!';
+      detail = extreme
+        ? 'Provokasi ekstrem langsung meledakkan amarah massa!'
+        : 'Warga termakan hasutan dan keresahan melonjak tajam!';
+    }
+
+    const nextLvl = Math.min(100, cur.level + delta);
+    const shouldExplode = forceTotal || nextLvl >= 100;
+    const nextUnrest: UnrestState = shouldExplode
+      ? {
+          ...cur,
+          level: 100,
+          phase: 'protest',
+          phaseElapsed: forceTotal ? 5.5 : 0,
+          canCalmDuringProtest: !forceTotal,
+          lastProvocation: headline,
+        }
+      : {
+          ...cur,
+          level: nextLvl,
+          lastProvocation: headline,
+        };
+
+    const freshNews = {
+      id: makeUid('news'),
+      dateLabel: cal.formattedDate,
+      emoji: shouldExplode ? '🔥' : '🗣️',
+      headline,
+      detail,
+      tone: 'warn' as const,
+    };
+
+    soundEngine.playSfx('error');
+    set({
+      unrest: nextUnrest,
+      hiddenPromptOpen: false,
+      speed: s.speed === 0 ? 1 : s.speed,
+      newsFeed: [freshNews, ...s.newsFeed].slice(0, 8),
+      dirty: true,
+    });
+    s.pushToast(
+      shouldExplode
+        ? '🔥 HASUTAN BERHASIL! Warga murka — kerusuhan & pembakaran segera pecah!'
+        : `🗣️ Bisikan tersebar! Keresahan warga naik menjadi ${Math.round(nextLvl)}%.`,
+      'warn'
+    );
+  },
+
+  calmCitizens: () => {
+    const s = get();
+    if (s.visiting) return;
+    const cur: UnrestState = { ...DEFAULT_UNREST, ...(s.unrest ?? {}) };
+    if (cur.phase === 'riot' || cur.phase === 'bankrupt') {
+      s.pushToast('🔥 Sudah terlambat! Api & penjarahan tidak bisa diredam lagi!', 'warn');
+      return;
+    }
+    if (cur.phase === 'protest' && cur.canCalmDuringProtest === false) {
+      s.pushToast('🔥 Massa sudah terhasut total — tidak mau berdamai!', 'warn');
+      return;
+    }
+    const cost = Math.max(25000, Math.round(s.coins * 0.08));
+    if (s.coins < cost) {
+      soundEngine.playSfx('error');
+      s.pushToast(
+        `Kas kurang! Butuh ${formatRupiah(cost)} untuk bagi sembako & tenangkan warga.`,
+        'warn'
+      );
+      return;
+    }
+    const nextLvl = Math.max(0, cur.level - 35);
+    soundEngine.playSfx('coin');
+    set({
+      coins: s.coins - cost,
+      unrest: {
+        ...cur,
+        level: nextLvl,
+        phase: 'calm',
+        phaseElapsed: 0,
+        canCalmDuringProtest: true,
+      },
+      dirty: true,
+    });
+    s.pushToast(
+      `🕊️ Bagi sembako & santunan (${formatRupiah(cost)})! Keresahan warga turun ke ${Math.round(nextLvl)}%.`,
+      'success'
+    );
+  },
+
+  confirmBankruptcyReset: () => {
+    const s = get();
+    const prevBankruptcies = s.unrest?.bankruptcyCount ?? 0;
+    const currentFarmName = s.farmName;
+    isHydratingSnapshot = true;
+    try {
+      const fresh = createInitialSnapshot(currentFarmName);
+      set({
+        ...fresh,
+        unrest: {
+          ...DEFAULT_UNREST,
+          level: 0,
+          phase: 'calm',
+          phaseElapsed: 0,
+          lastProvocation: '',
+          canCalmDuringProtest: true,
+          riotReport: null,
+          bankruptcyCount: prevBankruptcies + 1,
+        },
+        farmer: createInitialFarmer(),
+        selected: null,
+        activePanel: null,
+        layoutEditMode: false,
+        hiddenPromptOpen: false,
+        pendingLevelUp: null,
+        pendingAnnualReport: null,
+        speed: 1,
+        dirty: true,
+      });
+    } finally {
+      isHydratingSnapshot = false;
+    }
+    soundEngine.playSfx('click');
+    get().pushToast(
+      '🌱 Bangkrut total! Kamu resmi memulai lagi dari 0 di Saung Bambu.',
+      'warn'
+    );
   },
 
   resetFarm: (farmName) => {

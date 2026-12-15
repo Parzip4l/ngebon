@@ -207,6 +207,7 @@ export const Scene3D: React.FC = () => {
   const selectedCustomUid = useGameStore((s) => s.selectedCustomUid);
   const labelMode = useGameStore((s) => s.labelMode);
   const cycleLabelMode = useGameStore((s) => s.cycleLabelMode);
+  const unrestPhase = useGameStore((s) => s.unrest?.phase ?? 'calm');
   const storageLevel = useGameStore((s) => s.storageLevel);
   const inventory = useGameStore((s) => s.inventory);
   const plots = useGameStore((s) => s.plots);
@@ -1429,6 +1430,60 @@ export const Scene3D: React.FC = () => {
     selectRing.position.y = 0.28;
     selectRing.visible = false;
     scene.add(selectRing);
+
+    // === 3D RIOT FIRE & SMOKE EFFECTS (Pembakaran & Penjarahan) ===
+    const riotFireGroup = new THREE.Group();
+    riotFireGroup.visible = false;
+    const fireCoreMat = new THREE.MeshBasicMaterial({
+      color: '#fde047',
+      transparent: true,
+      opacity: 0.92,
+    });
+    const fireOuterMat = new THREE.MeshBasicMaterial({
+      color: '#f97316',
+      transparent: true,
+      opacity: 0.85,
+    });
+    const fireRedMat = new THREE.MeshBasicMaterial({
+      color: '#dc2626',
+      transparent: true,
+      opacity: 0.78,
+    });
+    const smokeMat = new THREE.MeshLambertMaterial({
+      color: '#292524',
+      transparent: true,
+      opacity: 0.68,
+    });
+    const fireConeGeo = new THREE.ConeGeometry(0.65, 2.2, 6);
+    const fireInnerGeo = new THREE.ConeGeometry(0.38, 1.45, 5);
+    const smokeGeo = new THREE.DodecahedronGeometry(0.68, 0);
+
+    interface RiotFlameNode {
+      root: THREE.Group;
+      outer: THREE.Mesh;
+      inner: THREE.Mesh;
+      smokes: THREE.Mesh[];
+      phase: number;
+    }
+    const riotFlames: RiotFlameNode[] = [];
+    for (let i = 0; i < 10; i++) {
+      const root = new THREE.Group();
+      const outer = new THREE.Mesh(fireConeGeo, i % 2 === 0 ? fireOuterMat : fireRedMat);
+      outer.position.y = 1.1;
+      const inner = new THREE.Mesh(fireInnerGeo, fireCoreMat);
+      inner.position.y = 0.85;
+      root.add(outer, inner);
+      const smokes: THREE.Mesh[] = [];
+      for (let s = 0; s < 3; s++) {
+        const sm = new THREE.Mesh(smokeGeo, smokeMat);
+        sm.position.set((s - 1) * 0.28, 2.2 + s * 1.15, (s % 2 === 0 ? 1 : -1) * 0.22);
+        root.add(sm);
+        smokes.push(sm);
+      }
+      riotFireGroup.add(root);
+      riotFlames.push({ root, outer, inner, smokes, phase: i * 1.37 });
+    }
+    scene.add(riotFireGroup);
 
     // === 4 MOVABLE ZONE GROUPS (Cities: Skylines 24x24 Grid Drag & Drop!) ===
     const farmZoneGroup = new THREE.Group();
@@ -5454,18 +5509,64 @@ export const Scene3D: React.FC = () => {
         }
       }
 
+      // Animate 3D Riot Fires & Smoke during Penjarahan & Pembakaran
+      const curRiotPhase = state.unrest?.phase ?? 'calm';
+      const isRiotBurning = !state.visiting && (curRiotPhase === 'riot' || curRiotPhase === 'bankrupt');
+      riotFireGroup.visible = isRiotBurning;
+      if (isRiotBurning) {
+        const hotspots: [number, number][] = [
+          curCoords.housePos,
+          curCoords.storagePos,
+          curCoords.farmCenter,
+          curCoords.livestockCenter,
+          curCoords.fisheryCenter,
+          curCoords.processingCenter,
+          curCoords.palmPos,
+          [curCoords.housePos[0] + 1.8, curCoords.housePos[1] - 1.4],
+          [curCoords.storagePos[0] - 1.5, curCoords.storagePos[1] + 1.5],
+          [curCoords.processingCenter[0] + 1.5, curCoords.processingCenter[1] + 1.4],
+        ];
+        for (let i = 0; i < riotFlames.length; i++) {
+          const fn = riotFlames[i];
+          const [hx, hz] = hotspots[i % hotspots.length];
+          fn.root.position.set(hx, 0.25, hz);
+          const flick = 0.85 + Math.sin(elapsed * 14 + fn.phase) * 0.28;
+          fn.outer.scale.set(0.95 + Math.cos(elapsed * 11 + fn.phase) * 0.18, flick * 1.25, 0.95);
+          fn.inner.scale.set(0.85, 0.9 + Math.sin(elapsed * 18 + fn.phase) * 0.3, 0.85);
+          fn.outer.rotation.y = elapsed * 2.5 + fn.phase;
+          for (let s = 0; s < fn.smokes.length; s++) {
+            const sm = fn.smokes[s];
+            const cycle = (elapsed * 0.85 + fn.phase + s * 0.33) % 1;
+            sm.position.y = 1.8 + cycle * 4.4;
+            sm.position.x = Math.sin(elapsed * 2 + fn.phase + s) * 0.65;
+            const sc = 0.65 + cycle * 1.55;
+            sm.scale.setScalar(sc);
+          }
+        }
+      }
+
       renderer.render(scene, camera);
 
-      // Update floating Hermes-style pills
+      // Update floating Hermes-style pills (with zoom-aware auto-hide in 'smart' mode!)
       const overlay = labelOverlayRef.current;
       if (overlay) {
         const w = container.clientWidth;
         const h = container.clientHeight;
+        const camDist = camera.position.length();
+        const zoomAutoHidden =
+          !state.layoutEditMode && state.labelMode === 'smart' && camDist > 30;
         const currentLabels = labelsRef.current;
         for (let i = 0; i < currentLabels.length; i++) {
           const lbl = currentLabels[i];
           const el = overlay.children[i] as HTMLElement | undefined;
           if (!el) continue;
+          if (zoomAutoHidden) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            continue;
+          }
+          el.style.opacity = '1';
+          el.style.pointerEvents = 'auto';
           projVec.copy(lbl.pos).project(camera);
           const x = (projVec.x * 0.5 + 0.5) * w;
           const y = (-projVec.y * 0.5 + 0.5) * h;
@@ -5799,7 +5900,7 @@ export const Scene3D: React.FC = () => {
             )}
             <span className="hidden xl:inline [@media(max-height:520px)]:hidden">
               {labelMode === 'hidden'
-                ? 'Off'
+                ? 'Auto-Hide'
                 : labelMode === 'smart'
                   ? 'Ringkas'
                   : 'Semua'}
@@ -5807,6 +5908,17 @@ export const Scene3D: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Crimson fiery atmosphere vignette during Kerusuhan */}
+      {(unrestPhase === 'riot' || unrestPhase === 'bankrupt') && (
+        <div
+          className="pointer-events-none fixed inset-0 z-20 transition-opacity duration-500"
+          style={{
+            background:
+              'radial-gradient(circle at 50% 50%, transparent 45%, rgba(185, 28, 28, 0.36) 100%)',
+          }}
+        />
+      )}
     </div>
   );
 };

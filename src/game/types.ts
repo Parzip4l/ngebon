@@ -637,6 +637,28 @@ export type SelectedEntity =
   | { kind: 'world_info'; infoId: WorldInfoId }
   | null;
 
+export type RiotPhase = 'calm' | 'protest' | 'riot' | 'bankrupt';
+
+export interface RiotReport {
+  triggerReason: string;
+  startedAtCoins: number;
+  coinsLost: number;
+  itemsLooted: number;
+  buildingsBurned: number;
+  palmHectaresBurned: number;
+  staffFled: number;
+}
+
+export interface UnrestState {
+  level: number; // 0..100
+  phase: RiotPhase;
+  phaseElapsed: number; // seconds elapsed in protest/riot phase
+  lastProvocation?: string;
+  canCalmDuringProtest?: boolean; // false when Hasut Total is triggered
+  riotReport?: RiotReport | null;
+  bankruptcyCount?: number;
+}
+
 export interface GameSnapshot {
   version: number;
   farmName: string;
@@ -691,6 +713,7 @@ export interface GameSnapshot {
   iotUnlocked?: Record<IotTechId, boolean>;
   finance?: FinanceStats;
   lastPayrollMonthKey?: string;
+  unrest?: UnrestState;
   lastSavedAt: number;
 }
 

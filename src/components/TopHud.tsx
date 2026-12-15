@@ -84,8 +84,15 @@ export const TopHud: React.FC<TopHudProps> = ({
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const harvestAllReady = useGameStore((s) => s.harvestAllReady);
   const layoutEditMode = useGameStore((s) => s.layoutEditMode);
+  const unrest = useGameStore((s) => s.unrest);
+  const calmCitizens = useGameStore((s) => s.calmCitizens);
+  const setHiddenPromptOpen = useGameStore((s) => s.setHiddenPromptOpen);
+  const visiting = useGameStore((s) => s.visiting);
 
   const [weatherOpen, setWeatherOpen] = useState(false);
+  const [unrestOpen, setUnrestOpen] = useState(false);
+  const [secretTapCount, setSecretTapCount] = useState(0);
+  const [lastTapAt, setLastTapAt] = useState(0);
   const [audioMenuOpen, setAudioMenuOpen] = useState(false);
   const [audioCfg, setAudioCfg] = useState<AudioSettings>(() => soundEngine.getSettings());
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -153,6 +160,27 @@ export const TopHud: React.FC<TopHudProps> = ({
     { val: 3, label: '3x', icon: <FastForward className="w-3.5 h-3.5" /> },
   ];
 
+  const unrestLevel = Math.round(unrest?.level ?? 0);
+  const unrestPhase = unrest?.phase ?? 'calm';
+  const calmCost = Math.max(25000, Math.round(coins * 0.08));
+
+  const handleSecretUnrestTap = () => {
+    const now = Date.now();
+    if (now - lastTapAt < 900) {
+      const next = secretTapCount + 1;
+      if (next >= 5) {
+        setSecretTapCount(0);
+        setUnrestOpen(false);
+        setHiddenPromptOpen(true);
+        return;
+      }
+      setSecretTapCount(next);
+    } else {
+      setSecretTapCount(1);
+    }
+    setLastTapAt(now);
+  };
+
   return (
     <header
       className={`pointer-events-none fixed top-0 inset-x-0 z-30 p-2.5 sm:p-3 [@media(max-height:520px)]:p-1.5 flex flex-wrap [@media(max-height:520px)]:flex-nowrap items-center justify-between gap-2 [@media(max-height:520px)]:gap-1 ${
@@ -205,6 +233,109 @@ export const TopHud: React.FC<TopHudProps> = ({
             title="Energi Bio-Gas Aktif: Olahan 2x & Kebal Mafia Pupuk!"
           >
             ⛽ {Math.ceil(biogasBoostSeconds)}d
+          </div>
+        )}
+
+        {/* Meteran Keresahan Warga (Organik + Hidden 5x Tap Trigger) */}
+        {!visiting && (
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setUnrestOpen((v) => !v);
+                setWeatherOpen(false);
+              }}
+              title="Meteran Keresahan Warga — jika mencapai 100%, kerusuhan & penjarahan pecah otomatis!"
+              className={`flex items-center gap-1.5 backdrop-blur-md border rounded-xl px-2.5 py-2 [@media(max-height:520px)]:px-2 [@media(max-height:520px)]:py-1.5 text-xs [@media(max-height:520px)]:text-[10px] font-extrabold shadow-xl transition-all ${
+                unrestPhase !== 'calm' || unrestLevel >= 75
+                  ? 'bg-rose-950/90 border-rose-400/70 text-rose-200 animate-pulse'
+                  : unrestLevel >= 45
+                    ? 'bg-amber-950/90 border-amber-400/50 text-amber-200'
+                    : 'bg-stone-950/85 border-white/15 text-stone-200 hover:bg-stone-900'
+              }`}
+            >
+              <span>
+                {unrestPhase !== 'calm' || unrestLevel >= 75
+                  ? '🔥'
+                  : unrestLevel >= 45
+                    ? '😠'
+                    : '😌'}
+              </span>
+              <span className="tabular-nums">{unrestLevel}%</span>
+            </button>
+
+            {unrestOpen && (
+              <div className="absolute left-0 mt-2 w-72 rounded-2xl bg-stone-950/95 border border-white/15 p-3 shadow-2xl space-y-2.5 z-50">
+                <div className="flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={handleSecretUnrestTap}
+                    className="text-xs font-extrabold text-stone-100 flex items-center gap-1.5 select-none"
+                    title="Status Keresahan Warga"
+                  >
+                    <span>{unrestLevel >= 75 ? '🔥' : unrestLevel >= 45 ? '😠' : '😌'}</span>
+                    <span>Keresahan Warga</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setUnrestOpen(false)}
+                    className="text-[10px] text-stone-400 hover:text-stone-200 font-bold"
+                  >
+                    Tutup
+                  </button>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex justify-between text-[11px] font-bold">
+                    <span className="text-stone-400">
+                      {unrestPhase === 'riot'
+                        ? '🔥 Kerusuhan & Penjarahan!'
+                        : unrestPhase === 'protest'
+                          ? '🚨 Demo Warga Berlangsung!'
+                          : unrestLevel >= 75
+                            ? '⚠️ Kritis — Hampir Meledak!'
+                            : unrestLevel >= 45
+                              ? '😠 Warga Mulai Gelisah'
+                              : '✅ Desa Kondusif'}
+                    </span>
+                    <span className="text-stone-100 tabular-nums">{unrestLevel}%</span>
+                  </div>
+                  <div className="h-2 rounded-full bg-stone-800 overflow-hidden">
+                    <div
+                      className={`h-full transition-all ${
+                        unrestLevel >= 75
+                          ? 'bg-gradient-to-r from-orange-500 to-rose-500'
+                          : unrestLevel >= 45
+                            ? 'bg-gradient-to-r from-amber-400 to-orange-500'
+                            : 'bg-gradient-to-r from-emerald-400 to-lime-400'
+                      }`}
+                      style={{ width: `${unrestLevel}%` }}
+                    />
+                  </div>
+                </div>
+
+                <p className="text-[10.5px] text-stone-400 leading-relaxed">
+                  Keresahan naik otomatis saat krisis <strong>Mafia Pupuk</strong>, <strong>El Niño</strong>, kas menipis, atau kurang fasilitas sosial (Mushola, Gazebo, Dapur MBG, Kopdes). Jika mencapai <strong>100%</strong>, kerusuhan &amp; penjarahan pecah otomatis!
+                </p>
+
+                {unrestPhase === 'calm' || (unrestPhase === 'protest' && unrest?.canCalmDuringProtest !== false) ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      calmCitizens();
+                      setUnrestOpen(false);
+                    }}
+                    className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-stone-950 font-extrabold text-[11px] transition shadow"
+                  >
+                    🕊️ Bagi Sembako &amp; Tenangkan (-35%) • {formatRupiah(calmCost)}
+                  </button>
+                ) : (
+                  <div className="text-[11px] font-bold text-rose-300 bg-rose-950/60 border border-rose-500/40 rounded-xl px-2.5 py-2 text-center">
+                    🔥 Massa tidak bisa diredam lagi!
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -473,7 +604,7 @@ export const TopHud: React.FC<TopHudProps> = ({
                     )}
                     <span>
                       {labelMode === 'hidden'
-                        ? 'Label Off'
+                        ? 'Auto-Hide'
                         : labelMode === 'smart'
                           ? 'Ringkas'
                           : 'Semua'}
