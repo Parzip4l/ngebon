@@ -878,7 +878,7 @@ export const Scene3D: React.FC = () => {
     scene.add(constructionGroup);
     const constructionMap = new Map<string, THREE.Group>();
 
-    // Dynamic Role-Appropriate Nusantara 3D NPCs (Clickable + Collision-Free Road-Following Patrol!)
+    // Dynamic Role-Appropriate Nusantara 3D NPCs (Clickable + Collision-Free Organic Road Patrol & Social Idle!)
     interface ActiveNpc {
       id: string;
       role: NpcRole;
@@ -886,15 +886,20 @@ export const Scene3D: React.FC = () => {
       mesh: THREE.Group;
       ring: THREE.Mesh;
       waypoints: [number, number][];
+      socialWaypoints: [number, number][];
       wpIndex: number;
+      currentDest: [number, number];
       path: [number, number][];
       pathIdx: number;
       x: number;
       z: number;
       rot: number;
       waitTimer: number;
+      baseSpeed: number;
       speed: number;
       walkPhase: number;
+      idleMode: 'inspect' | 'work' | 'wave' | 'rest';
+      idleBaseRot: number;
     }
     const npcGroup = new THREE.Group();
     scene.add(npcGroup);
@@ -1052,6 +1057,23 @@ export const Scene3D: React.FC = () => {
     tagEntity(droneDockPad, { kind: 'world_info', infoId: 'agri_drone' });
     iotGroup.add(droneDockPad);
     let droneCurAlt = 0.28;
+    const droneFlight = {
+      initialized: false,
+      x: 0,
+      z: 0,
+      rot: 0,
+      pitch: 0,
+      phase: 'transit' as 'transit' | 'orbit_scan',
+      targetKey: '',
+      targetX: 0,
+      targetZ: 0,
+      targetRadius: 3.4,
+      targetAlt: 3.9,
+      targetKind: 'farm' as 'farm' | 'palm' | 'palm_block' | 'greenhouse',
+      orbitAngle: 0,
+      scanLeft: 0,
+      visitedKeys: new Set<string>(),
+    };
     const iotIrrigationStakes: THREE.Group[] = [];
     for (let k = 0; k < 4; k++) {
       const stake = createIotSensorStakeMesh('#38bdf8');
@@ -3102,7 +3124,7 @@ export const Scene3D: React.FC = () => {
         }
       }
 
-      // === LIVE 3D SMART FARMING IOT VISUALS (Weather-Aware Agri-Drone + Moisture Sensors + Telemetry Beacons!) ===
+      // === LIVE 3D SMART FARMING IOT VISUALS (Autonomous Sawit-Aware Agri-Drone + Moisture Sensors!) ===
       const [fcx, fcz] = curCoords.farmCenter;
       const dockX = fcx + 4.45;
       const dockZ = fcz + 3.4;
@@ -3111,28 +3133,191 @@ export const Scene3D: React.FC = () => {
 
       agriDrone.visible = Boolean(curIot.agri_drone);
       if (agriDrone.visible) {
+        if (!droneFlight.initialized) {
+          droneFlight.initialized = true;
+          droneFlight.x = dockX;
+          droneFlight.z = dockZ;
+          agriDrone.position.set(dockX, droneCurAlt, dockZ);
+        }
+
         const droneShouldFly = weather !== 'rainy' && weather !== 'stormy';
-        const targetAlt = droneShouldFly ? 3.85 + Math.sin(t * 2.8) * 0.16 : 0.28;
-        droneCurAlt = THREE.MathUtils.lerp(droneCurAlt, targetAlt, 1 - Math.exp(-3.5 * dtFrame));
+        const dDt = Math.min(0.06, dtFrame) * (state.speed > 0 ? Math.min(2.2, state.speed) : 0.45);
 
         if (droneShouldFly) {
-          const droneX = fcx + Math.sin(t * 0.48) * 7.5;
-          const droneZ = fcz + Math.sin(t * 0.96) * 5.2;
-          const nextX = fcx + Math.sin((t + 0.05) * 0.48) * 7.5;
-          const nextZ = fcz + Math.sin((t + 0.05) * 0.96) * 5.2;
-          agriDrone.position.x = THREE.MathUtils.lerp(agriDrone.position.x, droneX, 0.08);
-          agriDrone.position.z = THREE.MathUtils.lerp(agriDrone.position.z, droneZ, 0.08);
-          agriDrone.position.y = droneCurAlt;
-          agriDrone.rotation.y = Math.atan2(nextX - droneX, nextZ - droneZ);
+          // Dynamically detect ALL live farm, PKS Sawit, player-placed Blok Sawit Mandiri & Greenhouse blocks!
+          const curPlacedDrone = state.placedBuildings ?? [];
+          const droneTargets: {
+            key: string;
+            x: number;
+            z: number;
+            radius: number;
+            alt: number;
+            kind: 'farm' | 'palm' | 'palm_block' | 'greenhouse';
+          }[] = [
+            { key: 'core_farm', x: fcx, z: fcz, radius: 3.6, alt: 3.9, kind: 'farm' },
+          ];
+          if (state.palmEstate.unlocked) {
+            droneTargets.push({
+              key: 'core_palm',
+              x: curCoords.palmPos[0],
+              z: curCoords.palmPos[1],
+              radius: 3.5,
+              alt: 4.65,
+              kind: 'palm',
+            });
+          }
+          for (let bi = 0; bi < curPlacedDrone.length; bi++) {
+            const pb = curPlacedDrone[bi];
+            if (pb.kind === 'palm_block') {
+              const [px, pz] = customBuildingWorldCenter(pb.kind, pb.gx, pb.gz, pb.rot);
+              droneTargets.push({
+                key: `pb_${pb.uid}`,
+                x: px,
+                z: pz,
+                radius: 2.55,
+                alt: 4.45,
+                kind: 'palm_block',
+              });
+            } else if (pb.kind === 'greenhouse') {
+              const [gxW, gzW] = customBuildingWorldCenter(pb.kind, pb.gx, pb.gz, pb.rot);
+              droneTargets.push({
+                key: `gh_${pb.uid}`,
+                x: gxW,
+                z: gzW,
+                radius: 2.0,
+                alt: 3.75,
+                kind: 'greenhouse',
+              });
+            }
+          }
+
+          // Check if current target still exists (and follow it smoothly if player moved the block!)
+          let activeTarget = droneTargets.find((tg) => tg.key === droneFlight.targetKey) ?? null;
+
+          const pickNextDroneTarget = () => {
+            let candidates = droneTargets.filter(
+              (tg) => !droneFlight.visitedKeys.has(tg.key) && tg.key !== droneFlight.targetKey
+            );
+            if (candidates.length === 0) {
+              droneFlight.visitedKeys.clear();
+              candidates = droneTargets.filter((tg) => tg.key !== droneFlight.targetKey);
+              if (candidates.length === 0) candidates = droneTargets;
+            }
+            // Nearest-neighbor with gentle organic variety among top 3 closest unvisited sawit/farm blocks!
+            candidates.sort(
+              (a, b) =>
+                Math.hypot(a.x - droneFlight.x, a.z - droneFlight.z) -
+                Math.hypot(b.x - droneFlight.x, b.z - droneFlight.z)
+            );
+            const pickPool = candidates.slice(0, Math.min(3, candidates.length));
+            const chosen = pickPool[Math.floor(Math.random() * pickPool.length)];
+            droneFlight.targetKey = chosen.key;
+            droneFlight.targetX = chosen.x;
+            droneFlight.targetZ = chosen.z;
+            droneFlight.targetRadius = chosen.radius;
+            droneFlight.targetAlt = chosen.alt;
+            droneFlight.targetKind = chosen.kind;
+            droneFlight.phase = 'transit';
+            droneFlight.orbitAngle = Math.atan2(
+              droneFlight.z - chosen.z,
+              droneFlight.x - chosen.x
+            );
+            droneFlight.scanLeft = chosen.kind === 'palm_block' ? 3.2 + Math.random() * 1.6 : 4.2 + Math.random() * 1.8;
+            return chosen;
+          };
+
+          if (!activeTarget) {
+            activeTarget = pickNextDroneTarget();
+          } else {
+            droneFlight.targetX = activeTarget.x;
+            droneFlight.targetZ = activeTarget.z;
+            droneFlight.targetRadius = activeTarget.radius;
+            droneFlight.targetAlt = activeTarget.alt;
+            droneFlight.targetKind = activeTarget.kind;
+          }
+
+          let desiredPitch = 0;
+          if (droneFlight.phase === 'transit') {
+            const entryX = droneFlight.targetX + Math.cos(droneFlight.orbitAngle) * droneFlight.targetRadius;
+            const entryZ = droneFlight.targetZ + Math.sin(droneFlight.orbitAngle) * droneFlight.targetRadius;
+            const dx = entryX - droneFlight.x;
+            const dz = entryZ - droneFlight.z;
+            const dist = Math.hypot(dx, dz);
+            const cruiseSpeed = dist > 10 ? 7.6 : 5.4;
+            if (dist > 0.35) {
+              const step = Math.min(dist, cruiseSpeed * dDt);
+              droneFlight.x += (dx / dist) * step;
+              droneFlight.z += (dz / dist) * step;
+              const heading = Math.atan2(dx, dz);
+              droneFlight.rot = shortestAngleLerp(droneFlight.rot, heading, 1 - Math.exp(-7 * dtFrame));
+              desiredPitch = Math.min(0.22, dist * 0.04);
+            } else {
+              droneFlight.phase = 'orbit_scan';
+              droneFlight.visitedKeys.add(droneFlight.targetKey);
+            }
+          } else {
+            // Orbiting & laser-scanning this Ladang / PKS Sawit / Blok Sawit Mandiri!
+            const angularSpd = droneFlight.targetKind === 'palm_block' ? 1.35 : 1.05;
+            droneFlight.orbitAngle += angularSpd * dDt;
+            const ox = droneFlight.targetX + Math.cos(droneFlight.orbitAngle) * droneFlight.targetRadius;
+            const oz = droneFlight.targetZ + Math.sin(droneFlight.orbitAngle) * droneFlight.targetRadius;
+            const dx = ox - droneFlight.x;
+            const dz = oz - droneFlight.z;
+            droneFlight.x = THREE.MathUtils.lerp(droneFlight.x, ox, 1 - Math.exp(-8 * dtFrame));
+            droneFlight.z = THREE.MathUtils.lerp(droneFlight.z, oz, 1 - Math.exp(-8 * dtFrame));
+            if (Math.hypot(dx, dz) > 0.01) {
+              const tangentHeading = Math.atan2(dx, dz);
+              droneFlight.rot = shortestAngleLerp(
+                droneFlight.rot,
+                tangentHeading,
+                1 - Math.exp(-8 * dtFrame)
+              );
+            }
+            desiredPitch = 0.06;
+            droneFlight.scanLeft -= dDt;
+            if (droneFlight.scanLeft <= 0 && droneTargets.length > 1) {
+              pickNextDroneTarget();
+            }
+          }
+
+          const targetAlt =
+            (droneFlight.phase === 'transit' ? droneFlight.targetAlt + 0.55 : droneFlight.targetAlt) +
+            Math.sin(t * 2.8) * 0.14;
+          droneCurAlt = THREE.MathUtils.lerp(droneCurAlt, targetAlt, 1 - Math.exp(-3.5 * dtFrame));
+          droneFlight.pitch = THREE.MathUtils.lerp(
+            droneFlight.pitch,
+            desiredPitch,
+            1 - Math.exp(-6 * dtFrame)
+          );
+
+          agriDrone.position.set(droneFlight.x, droneCurAlt, droneFlight.z);
+          agriDrone.rotation.y = droneFlight.rot;
+          agriDrone.rotation.x = droneFlight.pitch;
           for (let r = 0; r < 4; r++) {
             const rotMesh = agriDrone.getObjectByName(`droneRotor_${r}`);
-            if (rotMesh) rotMesh.rotation.y += 0.65;
+            if (rotMesh) rotMesh.rotation.y += 0.72;
           }
         } else {
-          // Safely returns & lands on Docking Pad during Rain & Storm!
-          agriDrone.position.x = THREE.MathUtils.lerp(agriDrone.position.x, dockX, 0.06);
-          agriDrone.position.z = THREE.MathUtils.lerp(agriDrone.position.z, dockZ, 0.06);
-          agriDrone.position.y = droneCurAlt;
+          // Safely flies back & lands on Docking Pad during Rain & Storm!
+          const dx = dockX - droneFlight.x;
+          const dz = dockZ - droneFlight.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.15) {
+            const step = Math.min(dist, 6.2 * dDt);
+            droneFlight.x += (dx / dist) * step;
+            droneFlight.z += (dz / dist) * step;
+            droneFlight.rot = shortestAngleLerp(
+              droneFlight.rot,
+              Math.atan2(dx, dz),
+              1 - Math.exp(-6 * dtFrame)
+            );
+          }
+          const targetAlt = dist > 1.2 ? 3.4 : 0.28;
+          droneCurAlt = THREE.MathUtils.lerp(droneCurAlt, targetAlt, 1 - Math.exp(-3.5 * dtFrame));
+          droneFlight.pitch = THREE.MathUtils.lerp(droneFlight.pitch, 0, 1 - Math.exp(-6 * dtFrame));
+          agriDrone.position.set(droneFlight.x, droneCurAlt, droneFlight.z);
+          agriDrone.rotation.y = droneFlight.rot;
+          agriDrone.rotation.x = droneFlight.pitch;
           if (droneCurAlt > 0.55) {
             for (let r = 0; r < 4; r++) {
               const rotMesh = agriDrone.getObjectByName(`droneRotor_${r}`);
@@ -3142,9 +3327,17 @@ export const Scene3D: React.FC = () => {
         }
         const scanCone = agriDrone.getObjectByName('droneScanCone') as THREE.Mesh | undefined;
         if (scanCone) {
-          scanCone.visible = droneShouldFly && droneCurAlt > 2.2;
+          const isScanningNow = droneShouldFly && droneCurAlt > 2.2 && droneFlight.phase === 'orbit_scan';
+          scanCone.visible = isScanningNow;
           if (scanCone.visible) {
-            (scanCone.material as THREE.MeshBasicMaterial).opacity = 0.12 + Math.sin(t * 6) * 0.06;
+            const scanMat = scanCone.material as THREE.MeshBasicMaterial;
+            // Bright emerald laser over Sawit / Blok Sawit Mandiri, crisp cyan over Ladang & Greenhouse!
+            scanMat.color.set(
+              droneFlight.targetKind === 'palm' || droneFlight.targetKind === 'palm_block'
+                ? '#4ade80'
+                : '#38bdf8'
+            );
+            scanMat.opacity = 0.14 + Math.sin(t * 6.5) * 0.07;
           }
         }
       }
@@ -3331,15 +3524,88 @@ export const Scene3D: React.FC = () => {
         const dedupeStops = (pts: [number, number][]): [number, number][] => {
           const out: [number, number][] = [];
           for (const p of pts) {
-            if (
-              out.length === 0 ||
-              Math.hypot(p[0] - out[out.length - 1][0], p[1] - out[out.length - 1][1]) > 0.45
-            ) {
+            if (!out.some((e) => Math.hypot(p[0] - e[0], p[1] - e[1]) <= 0.55)) {
               out.push(p);
             }
           }
           return out.length > 0 ? out : [safeStop(0.5, 0.5, true)];
         };
+
+        // Shared village social POIs & role-cluster pools so NPCs roam organically across the ENTIRE estate!
+        const roadWorldPts: [number, number][] = [];
+        for (let r = 0; r < curRoads.length; r++) {
+          const parsed = parseRoadTileKey(curRoads[r]);
+          if (!parsed) continue;
+          const [rgx, rgz] = parsed;
+          if (isCellOccupiedByBuilding(curGrid, rgx, rgz, curPlacedList)) continue;
+          roadWorldPts.push([GRID_ORIGIN_X + rgx + 0.5, GRID_ORIGIN_Z + rgz + 0.5]);
+        }
+
+        const rawSocialStops: [number, number][] = [
+          safeStop(curCoords.housePos[0], curCoords.housePos[1] + 2.6, true),
+          safeStop(curCoords.storagePos[0], curCoords.storagePos[1] + 2.1, true),
+          safeStop(curCoords.farmCenter[0], curCoords.farmCenter[1] + 4.1, true),
+        ];
+        const palmClusterStops: [number, number][] = state.palmEstate.unlocked
+          ? [
+              safeStop(curCoords.palmPos[0] - 2.6, curCoords.palmPos[1] + 2.5, true),
+              safeStop(curCoords.palmPos[0] + 2.6, curCoords.palmPos[1] + 2.5, true),
+            ]
+          : [];
+        const ranchClusterStops: [number, number][] = [
+          safeStop(curCoords.livestockCenter[0] - 5.1, curCoords.livestockCenter[1], true),
+          safeStop(curCoords.livestockCenter[0], curCoords.livestockCenter[1] + 4.1, true),
+          safeStop(curCoords.fisheryCenter[0] + 4.8, curCoords.fisheryCenter[1], true),
+        ];
+        const factoryClusterStops: [number, number][] = [
+          safeStop(curCoords.processingCenter[0] - 5.1, curCoords.processingCenter[1], true),
+          safeStop(curCoords.processingCenter[0], curCoords.processingCenter[1] + 4.1, true),
+          safeStop(curCoords.storagePos[0], curCoords.storagePos[1] + 2.1, true),
+        ];
+        const logisticsClusterStops: [number, number][] = [
+          safeStop(curCoords.storagePos[0], curCoords.storagePos[1] + 2.1, true),
+          safeStop(curCoords.processingCenter[0], curCoords.processingCenter[1] + 4.1, true),
+        ];
+
+        curPlacedList.forEach((pb) => {
+          const [bx, bz] = customBuildingWorldCenter(pb.kind, pb.gx, pb.gz, pb.rot);
+          const fp = getCustomBuildingFootprint(pb.kind, pb.rot);
+          const front = safeStop(bx, bz + fp.h / 2 + 0.65, true);
+          if (pb.kind === 'warung' || pb.kind === 'gazebo' || pb.kind === 'mushola') {
+            rawSocialStops.push(front);
+          } else if (pb.kind === 'palm_block') {
+            palmClusterStops.push(front);
+          } else if (
+            pb.kind === 'extra_chicken_coop' ||
+            pb.kind === 'extra_goat_pen' ||
+            pb.kind === 'extra_cow_barn' ||
+            pb.kind === 'greenhouse'
+          ) {
+            ranchClusterStops.push(front);
+          } else if (
+            pb.kind === 'milk_factory' ||
+            pb.kind === 'meat_factory' ||
+            pb.kind === 'wool_factory' ||
+            pb.kind === 'solar_park'
+          ) {
+            factoryClusterStops.push(front);
+          } else if (
+            pb.kind === 'kopdes_office' ||
+            pb.kind === 'mbg_kitchen' ||
+            pb.kind === 'truck_garage'
+          ) {
+            logisticsClusterStops.push(front);
+            rawSocialStops.push(front);
+          }
+        });
+        // Add 10 evenly-sampled road hubs so social/errand walks explore all boulevards!
+        if (roadWorldPts.length > 0) {
+          const sampleStep = Math.max(1, Math.floor(roadWorldPts.length / 10));
+          for (let ri = 0; ri < roadWorldPts.length; ri += sampleStep) {
+            rawSocialStops.push(roadWorldPts[ri]);
+          }
+        }
+        const sharedSocialStops = dedupeStops(rawSocialStops);
 
         const desiredSpecs: {
           id: string;
@@ -3347,10 +3613,11 @@ export const Scene3D: React.FC = () => {
           variant: number;
           workplace: string;
           waypoints: [number, number][];
+          socialWaypoints: [number, number][];
           speed: number;
         }[] = [];
 
-        // 1. Anak Kandang / Perawat Ternak & Longyam (walks along perimeter roads around livestock & fishery — NEVER cuts through ponds/pens!)
+        // 1. Anak Kandang / Perawat Ternak & Longyam (roams dynamically across livestock, fishery & extra barns!)
         const lvCenter = curCoords.livestockCenter;
         const fiCenter = curCoords.fisheryCenter;
         desiredSpecs.push({
@@ -3364,10 +3631,12 @@ export const Scene3D: React.FC = () => {
             safeStop(lvCenter[0] - 5.2, lvCenter[1] + 2.5, true),
             safeStop(fiCenter[0] + 5.2, fiCenter[1] - 2.0, true),
             safeStop(fiCenter[0] + 5.2, fiCenter[1] + 2.0, true),
+            ...ranchClusterStops.slice(0, 6),
           ]),
+          socialWaypoints: sharedSocialStops,
         });
 
-        // 2. Pekerja Pabrik & Pengolahan (patrols perimeter road right alongside processing complex)
+        // 2. Pekerja Pabrik & Pengolahan (roams across Kompleks Olahan, Factories & Storage!)
         const prCenter = curCoords.processingCenter;
         desiredSpecs.push({
           id: 'npc_pabrik',
@@ -3380,10 +3649,12 @@ export const Scene3D: React.FC = () => {
             safeStop(prCenter[0] - 5.3, prCenter[1] + 2.5, true),
             safeStop(prCenter[0] - 1.5, prCenter[1] - 4.4, true),
             safeStop(prCenter[0] + 3.0, prCenter[1] - 4.4, true),
+            ...factoryClusterStops.slice(0, 6),
           ]),
+          socialWaypoints: sharedSocialStops,
         });
 
-        // 3. Pemanen Sawit at Palm Estate when unlocked
+        // 3. Pemanen Sawit at Palm Estate + dynamically patrols player's Blok Sawit Mandiri!
         if (state.palmEstate.unlocked) {
           const [px, pz] = curCoords.palmPos;
           desiredSpecs.push({
@@ -3396,17 +3667,20 @@ export const Scene3D: React.FC = () => {
               safeStop(px - 3.2, pz + 2.5, true),
               safeStop(px + 3.2, pz + 2.5, true),
               safeStop(px + 4.1, pz, false),
+              ...palmClusterStops.slice(0, 8),
             ]),
+            socialWaypoints: sharedSocialStops,
           });
         }
 
-        // 4. Contextual Specialist NPCs per Custom Building (every stop snapped outside footprints!)
-        let customNpcBudget = 10;
+        // 4. Contextual Specialist NPCs per Custom Building (expanded dynamic patrol + cross-building visits!)
+        let customNpcBudget = 14;
         curPlacedList.forEach((pb, bIdx) => {
           if (customNpcBudget <= 0) return;
           const [bx, bz] = customBuildingWorldCenter(pb.kind, pb.gx, pb.gz, pb.rot);
           const fp = getCustomBuildingFootprint(pb.kind, pb.rot);
           const frontZ = bz + fp.h / 2 + 0.65;
+          const backZ = bz - fp.h / 2 - 0.65;
           const halfW = Math.max(0.8, fp.w / 2 - 0.35);
 
           if (pb.kind === 'warung') {
@@ -3415,11 +3689,13 @@ export const Scene3D: React.FC = () => {
               role: 'penjaga_warung',
               variant: bIdx,
               workplace: `${CUSTOM_BUILDINGS.warung.name} (Lv.${pb.level ?? 1})`,
-              speed: 1.25,
+              speed: 1.28,
               waypoints: dedupeStops([
-                safeStop(bx - halfW * 0.75, frontZ),
-                safeStop(bx + halfW * 0.75, frontZ),
+                safeStop(bx - halfW * 0.75, frontZ, true),
+                safeStop(bx + halfW * 0.75, frontZ, true),
+                safeStop(bx, frontZ + 0.9, true),
               ]),
+              socialWaypoints: sharedSocialStops,
             });
             customNpcBudget -= 1;
           } else if (pb.kind === 'truck_garage') {
@@ -3430,10 +3706,11 @@ export const Scene3D: React.FC = () => {
               workplace: `${CUSTOM_BUILDINGS.truck_garage.name} (Lv.${pb.level ?? 1})`,
               speed: 1.6,
               waypoints: dedupeStops([
-                safeStop(bx - halfW * 0.85, frontZ + 0.12),
-                safeStop(bx + halfW * 0.85, frontZ + 0.12),
-                safeStop(bx, frontZ + 0.55),
+                safeStop(bx - halfW * 0.85, frontZ + 0.12, true),
+                safeStop(bx + halfW * 0.85, frontZ + 0.12, true),
+                ...logisticsClusterStops.slice(0, 5),
               ]),
+              socialWaypoints: sharedSocialStops,
             });
             customNpcBudget -= 1;
           } else if (pb.kind === 'boss_hq') {
@@ -3442,11 +3719,14 @@ export const Scene3D: React.FC = () => {
               role: 'satpam',
               variant: bIdx,
               workplace: `${CUSTOM_BUILDINGS.boss_hq.name} (Lv.${pb.level ?? 1})`,
-              speed: 1.35,
+              speed: 1.38,
               waypoints: dedupeStops([
-                safeStop(bx - 1.5, frontZ),
-                safeStop(bx + 1.5, frontZ),
+                safeStop(bx - 1.8, frontZ, true),
+                safeStop(bx + 1.8, frontZ, true),
+                safeStop(bx - 1.8, backZ, true),
+                safeStop(curCoords.housePos[0], curCoords.housePos[1] + 2.6, true),
               ]),
+              socialWaypoints: sharedSocialStops,
             });
             desiredSpecs.push({
               id: `npc_hq_exec_${pb.uid}`,
@@ -3455,10 +3735,12 @@ export const Scene3D: React.FC = () => {
               workplace: `${CUSTOM_BUILDINGS.boss_hq.name} (Lv.${pb.level ?? 1})`,
               speed: 1.65,
               waypoints: dedupeStops([
-                safeStop(bx + 2.0, frontZ + 0.55),
-                safeStop(bx - 2.0, frontZ + 0.55),
-                safeStop(bx, frontZ + 1.0),
+                safeStop(bx + 2.0, frontZ + 0.55, true),
+                safeStop(bx - 2.0, frontZ + 0.55, true),
+                ...logisticsClusterStops.slice(0, 4),
+                ...palmClusterStops.slice(0, 3),
               ]),
+              socialWaypoints: sharedSocialStops,
             });
             customNpcBudget -= 2;
           } else if (pb.kind === 'kopdes_office') {
@@ -3467,11 +3749,13 @@ export const Scene3D: React.FC = () => {
               role: 'petugas_kopdes',
               variant: bIdx,
               workplace: `${CUSTOM_BUILDINGS.kopdes_office.name} (Lv.${pb.level ?? 1})`,
-              speed: 1.4,
+              speed: 1.45,
               waypoints: dedupeStops([
-                safeStop(bx - 1.5, frontZ),
-                safeStop(bx + 1.5, frontZ),
+                safeStop(bx - 1.6, frontZ, true),
+                safeStop(bx + 1.6, frontZ, true),
+                ...logisticsClusterStops.slice(0, 5),
               ]),
+              socialWaypoints: sharedSocialStops,
             });
             customNpcBudget -= 1;
           } else if (pb.kind === 'palm_block') {
@@ -3480,12 +3764,14 @@ export const Scene3D: React.FC = () => {
               role: 'pemanen_sawit',
               variant: bIdx,
               workplace: `${CUSTOM_BUILDINGS.palm_block.name} (Lv.${pb.level ?? 1})`,
-              speed: 1.6,
+              speed: 1.62,
               waypoints: dedupeStops([
-                safeStop(bx - halfW, frontZ),
-                safeStop(bx + halfW, frontZ),
-                safeStop(bx + fp.w / 2 + 0.65, bz - fp.h / 2 - 0.55),
+                safeStop(bx - halfW, frontZ, true),
+                safeStop(bx + halfW, frontZ, true),
+                safeStop(bx, backZ, true),
+                ...palmClusterStops.slice(bIdx % Math.max(1, palmClusterStops.length), (bIdx % Math.max(1, palmClusterStops.length)) + 5),
               ]),
+              socialWaypoints: sharedSocialStops,
             });
             customNpcBudget -= 1;
           } else if (pb.kind === 'greenhouse') {
@@ -3494,11 +3780,14 @@ export const Scene3D: React.FC = () => {
               role: 'peternak',
               variant: bIdx + 2,
               workplace: `${CUSTOM_BUILDINGS.greenhouse.name} (Lv.${pb.level ?? 1})`,
-              speed: 1.4,
+              speed: 1.45,
               waypoints: dedupeStops([
-                safeStop(bx - halfW * 0.8, frontZ),
-                safeStop(bx + halfW * 0.8, frontZ),
+                safeStop(bx - halfW * 0.8, frontZ, true),
+                safeStop(bx + halfW * 0.8, frontZ, true),
+                safeStop(curCoords.farmCenter[0], curCoords.farmCenter[1] + 4.1, true),
+                ...ranchClusterStops.slice(0, 4),
               ]),
+              socialWaypoints: sharedSocialStops,
             });
             customNpcBudget -= 1;
           } else if (
@@ -3511,72 +3800,68 @@ export const Scene3D: React.FC = () => {
               role: 'pekerja_pabrik',
               variant: bIdx + 3,
               workplace: `${CUSTOM_BUILDINGS[pb.kind].name} (Lv.${pb.level ?? 1})`,
-              speed: 1.45,
+              speed: 1.5,
               waypoints: dedupeStops([
-                safeStop(bx - halfW * 0.85, frontZ),
-                safeStop(bx + halfW * 0.85, frontZ),
+                safeStop(bx - halfW * 0.85, frontZ, true),
+                safeStop(bx + halfW * 0.85, frontZ, true),
+                ...factoryClusterStops.slice(0, 5),
               ]),
+              socialWaypoints: sharedSocialStops,
             });
             customNpcBudget -= 1;
           } else if (pb.kind === 'mbg_kitchen') {
-            // Dapur SPPG MBG Crew: Chef / Petugas Ompreng + Kurir MBG patrolling front loading bay!
             desiredSpecs.push({
               id: `npc_mbg_chef_${pb.uid}`,
               role: 'petugas_kopdes',
               variant: bIdx + 4,
               workplace: `${CUSTOM_BUILDINGS.mbg_kitchen.name} (Lv.${pb.level ?? 1})`,
-              speed: 1.4,
+              speed: 1.45,
               waypoints: dedupeStops([
-                safeStop(bx - 1.6, frontZ),
-                safeStop(bx + 1.6, frontZ),
+                safeStop(bx - 1.6, frontZ, true),
+                safeStop(bx + 1.6, frontZ, true),
+                ...logisticsClusterStops.slice(0, 4),
               ]),
+              socialWaypoints: sharedSocialStops,
             });
             desiredSpecs.push({
               id: `npc_mbg_kurir_${pb.uid}`,
               role: 'supir_truk',
               variant: bIdx + 5,
               workplace: `Dermaga Muat Ompreng — ${CUSTOM_BUILDINGS.mbg_kitchen.name}`,
-              speed: 1.55,
+              speed: 1.58,
               waypoints: dedupeStops([
                 safeStop(bx + 1.4, frontZ + 0.45, true),
                 safeStop(bx - 1.2, frontZ + 0.45, true),
+                ...logisticsClusterStops.slice(0, 5),
               ]),
+              socialWaypoints: sharedSocialStops,
             });
             customNpcBudget -= 2;
           }
         });
 
-        // 5. Warga / Pembeli Desa strolling strictly along actual paved road tiles (using curRoads string[])!
-        const roadWorldPts: [number, number][] = [];
-        for (let r = 0; r < curRoads.length; r++) {
-          const parsed = parseRoadTileKey(curRoads[r]);
-          if (!parsed) continue;
-          const [rgx, rgz] = parsed;
-          if (isCellOccupiedByBuilding(curGrid, rgx, rgz, curPlacedList)) continue;
-          roadWorldPts.push([GRID_ORIGIN_X + rgx + 0.5, GRID_ORIGIN_Z + rgz + 0.5]);
-        }
-        const wargaCount = 3;
+        // 5. Warga / Pembeli Desa strolling organically across the entire village boulevard network!
+        const wargaCount = Math.min(6, 3 + Math.floor(roadWorldPts.length / 120));
         for (let wi = 0; wi < wargaCount; wi++) {
           const pts: [number, number][] =
-            roadWorldPts.length >= 4
+            roadWorldPts.length >= 6
               ? dedupeStops([
-                  roadWorldPts[(wi * 7) % roadWorldPts.length],
-                  roadWorldPts[(wi * 7 + Math.floor(roadWorldPts.length * 0.28)) % roadWorldPts.length],
-                  roadWorldPts[(wi * 7 + Math.floor(roadWorldPts.length * 0.58)) % roadWorldPts.length],
-                  roadWorldPts[(wi * 7 + Math.floor(roadWorldPts.length * 0.84)) % roadWorldPts.length],
+                  roadWorldPts[(wi * 11) % roadWorldPts.length],
+                  roadWorldPts[(wi * 11 + Math.floor(roadWorldPts.length * 0.18)) % roadWorldPts.length],
+                  roadWorldPts[(wi * 11 + Math.floor(roadWorldPts.length * 0.37)) % roadWorldPts.length],
+                  roadWorldPts[(wi * 11 + Math.floor(roadWorldPts.length * 0.56)) % roadWorldPts.length],
+                  roadWorldPts[(wi * 11 + Math.floor(roadWorldPts.length * 0.77)) % roadWorldPts.length],
+                  ...sharedSocialStops.slice(0, 6),
                 ])
-              : dedupeStops([
-                  safeStop(-0.5, -6.5, true),
-                  safeStop(0.5, 0.5, true),
-                  safeStop(0.5, 6.5, true),
-                ]);
+              : sharedSocialStops;
           desiredSpecs.push({
             id: `npc_warga_${wi}`,
             role: 'warga',
             variant: wi,
             workplace: 'Jalan Desa & Kawasan Kebun',
-            speed: 1.35 + wi * 0.14,
+            speed: 1.32 + (wi % 3) * 0.14,
             waypoints: pts,
+            socialWaypoints: sharedSocialStops,
           });
         }
 
@@ -3591,7 +3876,9 @@ export const Scene3D: React.FC = () => {
           const existing = npcMap.get(sp.id);
           if (existing) {
             existing.waypoints = sp.waypoints;
+            existing.socialWaypoints = sp.socialWaypoints;
             existing.wpIndex = existing.wpIndex % sp.waypoints.length;
+            existing.baseSpeed = sp.speed;
             existing.path = [];
             existing.pathIdx = 0;
             // If layout moved onto this NPC, immediately relocate cleanly outside building!
@@ -3628,6 +3915,7 @@ export const Scene3D: React.FC = () => {
             const [sx, sz] = sp.waypoints[0];
             mesh.position.set(sx, 0.14, sz);
             npcGroup.add(mesh);
+            const initDest = sp.waypoints[sp.waypoints.length > 1 ? 1 : 0];
             npcMap.set(sp.id, {
               id: sp.id,
               role: sp.role,
@@ -3635,24 +3923,53 @@ export const Scene3D: React.FC = () => {
               mesh,
               ring,
               waypoints: sp.waypoints,
+              socialWaypoints: sp.socialWaypoints,
               wpIndex: sp.waypoints.length > 1 ? 1 : 0,
+              currentDest: initDest,
               path: [],
               pathIdx: 0,
               x: sx,
               z: sz,
-              rot: 0,
-              waitTimer: 0.6 + (sp.variant % 3) * 0.8,
-              speed: sp.speed,
-              walkPhase: sp.variant * 1.7,
+              rot: Math.random() * Math.PI * 2,
+              waitTimer: 0.4 + Math.random() * 2.2,
+              baseSpeed: sp.speed,
+              speed: sp.speed * (0.9 + Math.random() * 0.2),
+              walkPhase: sp.variant * 1.7 + Math.random() * 3,
+              idleMode: 'inspect',
+              idleBaseRot: 0,
             });
           }
         }
       }
 
-      // Smooth 60 FPS Collision-Free NPC Patrol & Articulated Limb Animation (follows Dijkstra road paths!)
+      // Smooth 60 FPS Organic Dynamic NPC Roaming, Social Errands & Expressive Idle/Chat Behavior!
       const selectedNpcId = state.selected?.kind === 'npc' ? state.selected.npc.id : null;
       const npcStepDt = Math.min(0.08, dtFrame) * (state.speed > 0 ? Math.min(2, state.speed) : 0.4);
-      npcMap.forEach((npc) => {
+      const idleModes: ('inspect' | 'work' | 'wave' | 'rest')[] = ['inspect', 'work', 'wave', 'rest'];
+      const npcListArr = Array.from(npcMap.values());
+
+      const pickDynamicNpcDestination = (npc: ActiveNpc) => {
+        const goSocial = npc.socialWaypoints.length > 0 && Math.random() < 0.35;
+        const pool = goSocial ? npc.socialWaypoints : npc.waypoints;
+        const candidates = pool.filter((pt) => Math.hypot(pt[0] - npc.x, pt[1] - npc.z) > 1.2);
+        if (candidates.length === 0) {
+          npc.currentDest = pool[Math.floor(Math.random() * pool.length)] ?? [npc.x, npc.z];
+        } else {
+          // Prefer organic medium-range walks (< 22 units) 75% of the time so NPCs stay lively, 25% long cross-village errands!
+          const nearby = candidates.filter((pt) => Math.hypot(pt[0] - npc.x, pt[1] - npc.z) < 22);
+          const pickFrom = nearby.length > 0 && Math.random() < 0.75 ? nearby : candidates;
+          npc.currentDest = pickFrom[Math.floor(Math.random() * pickFrom.length)];
+        }
+        npc.speed = npc.baseSpeed * (0.86 + Math.random() * 0.28);
+        npc.idleMode = idleModes[Math.floor(Math.random() * idleModes.length)];
+        npc.idleBaseRot = npc.rot;
+        npc.waitTimer = 1.2 + Math.random() * 3.1;
+        npc.path = [];
+        npc.pathIdx = 0;
+      };
+
+      for (let ni = 0; ni < npcListArr.length; ni++) {
+        const npc = npcListArr[ni];
         const isSelected = npc.id === selectedNpcId;
         npc.ring.visible = isSelected;
         if (isSelected) {
@@ -3673,25 +3990,60 @@ export const Scene3D: React.FC = () => {
           if (nArmR) nArmR.rotation.x = -0.7 + Math.sin(t * 6.5) * 0.35;
           npc.mesh.position.set(npc.x, 0.14, npc.z);
           npc.mesh.rotation.y = npc.rot;
+          npc.mesh.rotation.x = THREE.MathUtils.lerp(npc.mesh.rotation.x, 0, 0.2);
         } else if (npc.waitTimer > 0) {
           npc.waitTimer -= npcStepDt;
           if (nLegL) nLegL.rotation.x = THREE.MathUtils.lerp(nLegL.rotation.x, 0, 0.2);
           if (nLegR) nLegR.rotation.x = THREE.MathUtils.lerp(nLegR.rotation.x, 0, 0.2);
-          if (nArmL) nArmL.rotation.x = THREE.MathUtils.lerp(nArmL.rotation.x, 0, 0.2);
-          if (nArmR) {
-            const idleWave =
-              npc.role === 'penjaga_warung' || npc.role === 'satpam'
-                ? Math.sin(t * 2.4 + npc.walkPhase) * 0.16
-                : 0;
-            nArmR.rotation.x = THREE.MathUtils.lerp(nArmR.rotation.x, idleWave, 0.2);
+
+          // Live NPC-to-NPC social interaction: if another NPC is nearby while paused, turn to chat & gesture!
+          let chatPeer: ActiveNpc | null = null;
+          for (let pj = 0; pj < npcListArr.length; pj++) {
+            if (pj === ni) continue;
+            const other = npcListArr[pj];
+            if (Math.hypot(other.x - npc.x, other.z - npc.z) < 2.4) {
+              chatPeer = other;
+              break;
+            }
           }
-          npc.mesh.position.set(npc.x, 0.14, npc.z);
+
+          if (chatPeer) {
+            const peerHeading = Math.atan2(chatPeer.x - npc.x, chatPeer.z - npc.z);
+            npc.rot = shortestAngleLerp(npc.rot, peerHeading, 1 - Math.exp(-7 * dtFrame));
+            if (nArmL) nArmL.rotation.x = THREE.MathUtils.lerp(nArmL.rotation.x, -0.35 + Math.sin(t * 4.2 + ni) * 0.2, 0.2);
+            if (nArmR) nArmR.rotation.x = THREE.MathUtils.lerp(nArmR.rotation.x, -0.45 - Math.sin(t * 4.2 + ni) * 0.25, 0.2);
+            npc.mesh.rotation.x = THREE.MathUtils.lerp(npc.mesh.rotation.x, Math.sin(t * 3.5 + ni) * 0.04, 0.2);
+          } else if (npc.idleMode === 'inspect') {
+            // Dynamically looks around inspecting crops/sawit/buildings!
+            const scanHeading = npc.idleBaseRot + Math.sin(t * 1.45 + npc.walkPhase) * 0.65;
+            npc.rot = shortestAngleLerp(npc.rot, scanHeading, 1 - Math.exp(-5 * dtFrame));
+            if (nArmL) nArmL.rotation.x = THREE.MathUtils.lerp(nArmL.rotation.x, -0.25, 0.18);
+            if (nArmR) nArmR.rotation.x = THREE.MathUtils.lerp(nArmR.rotation.x, -0.4 + Math.sin(t * 2.6 + ni) * 0.14, 0.18);
+            npc.mesh.rotation.x = THREE.MathUtils.lerp(npc.mesh.rotation.x, 0.05, 0.15);
+          } else if (npc.idleMode === 'work') {
+            // Rhythmic tending/checking work gesture!
+            const workSwing = Math.sin(t * 5.2 + npc.walkPhase) * 0.32;
+            if (nArmL) nArmL.rotation.x = THREE.MathUtils.lerp(nArmL.rotation.x, -0.65 + workSwing, 0.22);
+            if (nArmR) nArmR.rotation.x = THREE.MathUtils.lerp(nArmR.rotation.x, -0.65 - workSwing, 0.22);
+            npc.mesh.rotation.x = THREE.MathUtils.lerp(npc.mesh.rotation.x, 0.1 + Math.abs(workSwing) * 0.08, 0.2);
+          } else if (npc.idleMode === 'wave') {
+            if (nArmL) nArmL.rotation.x = THREE.MathUtils.lerp(nArmL.rotation.x, 0, 0.2);
+            if (nArmR) nArmR.rotation.x = THREE.MathUtils.lerp(nArmR.rotation.x, -0.6 + Math.sin(t * 5.5 + ni) * 0.3, 0.22);
+            npc.mesh.rotation.x = THREE.MathUtils.lerp(npc.mesh.rotation.x, 0, 0.2);
+          } else {
+            const lookAround = npc.idleBaseRot + Math.sin(t * 0.9 + ni) * 0.35;
+            npc.rot = shortestAngleLerp(npc.rot, lookAround, 1 - Math.exp(-3.5 * dtFrame));
+            if (nArmL) nArmL.rotation.x = THREE.MathUtils.lerp(nArmL.rotation.x, 0, 0.2);
+            if (nArmR) nArmR.rotation.x = THREE.MathUtils.lerp(nArmR.rotation.x, 0, 0.2);
+            npc.mesh.rotation.x = THREE.MathUtils.lerp(npc.mesh.rotation.x, 0, 0.2);
+          }
+          npc.mesh.position.set(npc.x, 0.14 + Math.sin(t * 2.5 + ni) * 0.008, npc.z);
           npc.mesh.rotation.y = npc.rot;
         } else {
-          // Ensure we have a collision-free Dijkstra path to current patrol stop!
+          // Ensure we have a collision-free Dijkstra path to our dynamic destination!
           if (npc.path.length === 0 || npc.pathIdx >= npc.path.length) {
-            const dest = npc.waypoints[npc.wpIndex] ?? npc.waypoints[0];
-            if (Math.hypot(dest[0] - npc.x, dest[1] - npc.z) > 0.22) {
+            const dest = npc.currentDest ?? npc.waypoints[0];
+            if (Math.hypot(dest[0] - npc.x, dest[1] - npc.z) > 0.28) {
               npc.path = computeSmartRoadWaypoints(
                 npc.x,
                 npc.z,
@@ -3702,11 +4054,11 @@ export const Scene3D: React.FC = () => {
                 curPlacedList
               );
               npc.pathIdx = 0;
+              if (npc.path.length === 0) {
+                pickDynamicNpcDestination(npc);
+              }
             } else {
-              npc.wpIndex = (npc.wpIndex + 1) % npc.waypoints.length;
-              npc.waitTimer = 1.6 + ((npc.wpIndex * 1.3 + npc.walkPhase) % 2.6);
-              npc.path = [];
-              npc.pathIdx = 0;
+              pickDynamicNpcDestination(npc);
             }
           }
 
@@ -3727,20 +4079,18 @@ export const Scene3D: React.FC = () => {
               if (nLegR) nLegR.rotation.x = -swing;
               if (nArmL) nArmL.rotation.x = -swing * 0.68;
               if (nArmR) nArmR.rotation.x = swing * 0.68;
+              npc.mesh.rotation.x = THREE.MathUtils.lerp(npc.mesh.rotation.x, 0.04, 0.2);
               npc.mesh.position.set(npc.x, 0.14 + Math.abs(Math.cos(npc.walkPhase)) * 0.035, npc.z);
               npc.mesh.rotation.y = npc.rot;
             } else {
               npc.pathIdx += 1;
               if (npc.pathIdx >= npc.path.length) {
-                npc.path = [];
-                npc.pathIdx = 0;
-                npc.wpIndex = (npc.wpIndex + 1) % npc.waypoints.length;
-                npc.waitTimer = 1.6 + ((npc.wpIndex * 1.3 + npc.walkPhase) % 2.6);
+                pickDynamicNpcDestination(npc);
               }
             }
           }
         }
-      });
+      }
 
       // === SMOOTH 3D LOGISTICS DELIVERY VEHICLES (Strict Road-Only + Pedestrian Yielding + Mobil Distribusi MBG!) ===
       const vDt = Math.min(0.06, dtFrame) * (state.speed > 0 ? Math.min(2.2, state.speed) : 0.35);
