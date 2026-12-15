@@ -1,9 +1,12 @@
 import {
   AnimalDef,
   AnimalSpecies,
+  AutomationConfig,
   BuildingLevel,
   BuildingUpgradeTask,
   ClimateAnomaly,
+  CorporateContractDef,
+  CorporateContractId,
   CropDef,
   CropId,
   CustomBuildingDef,
@@ -3523,6 +3526,102 @@ export const DEFAULT_IOT_UNLOCKED: Record<IotTechId, boolean> = {
   smart_grid_iot: false,
   ai_market_bot: false,
 };
+
+// ============================================================
+// OTOMASI LEVEL TINGGI & TTD KONTRAK PERUSAHAAN NUSANTARA
+// ============================================================
+export const AUTO_PLANT_MIN_LEVEL = 5;
+export const AUTO_SELL_MIN_LEVEL = 6;
+
+export const DEFAULT_AUTOMATION_CONFIG: AutomationConfig = {
+  autoPlantEnabled: false,
+  autoPlantCrop: 'corn',
+  autoPlantUseFert: true,
+  autoRestockFishEnabled: false,
+  autoRestockFishSpecies: 'catfish',
+  autoSellEnabled: false,
+  autoSellKeepBuffer: 5,
+  signedContracts: [],
+  contractRevenueTotal: 0,
+  contractShipmentsCount: 0,
+};
+
+export const CORPORATE_CONTRACT_ORDER: CorporateContractId[] = [
+  'pt_bulog_pangan',
+  'pt_indolakto_ternak',
+  'pt_bahari_ikan',
+  'pt_indofood_olahan',
+  'pt_wilmar_sawit',
+];
+
+export const CORPORATE_CONTRACTS: Record<CorporateContractId, CorporateContractDef> = {
+  pt_bulog_pangan: {
+    id: 'pt_bulog_pangan',
+    companyName: 'PT Bulog & Pangan Nusantara',
+    sectorLabel: 'Hasil Bumi & Perkebunan',
+    emoji: '🌾',
+    category: 'crop',
+    minLevel: 6,
+    signFee: 12_000,
+    priceBonus: 0.12,
+    accentHex: '#22c55e',
+    desc: 'Menyerap otomatis seluruh surplus hasil panen ladang (Jagung, Padi, Tomat, Stroberi, Rumput) langsung dari gudang dengan bonus harga +12%.',
+  },
+  pt_indolakto_ternak: {
+    id: 'pt_indolakto_ternak',
+    companyName: 'PT Indolakto & Agro Ternak Raya',
+    sectorLabel: 'Hasil Peternakan & Wol',
+    emoji: '🐄',
+    category: 'livestock_product',
+    minLevel: 6,
+    signFee: 20_000,
+    priceBonus: 0.14,
+    accentHex: '#f59e0b',
+    desc: 'Suplai rutin Telur, Susu Sapi/Kambing, Daging & Bulu Wol dari gudang ke jaringan industri susu nasional (+14% bonus kontrak; kotoran kompos tetap aman!).',
+  },
+  pt_bahari_ikan: {
+    id: 'pt_bahari_ikan',
+    companyName: 'PT Perikanan Bahari Nusantara',
+    sectorLabel: 'Hasil Empang & Perikanan',
+    emoji: '🐟',
+    category: 'fish',
+    minLevel: 6,
+    signFee: 18_000,
+    priceBonus: 0.13,
+    accentHex: '#0ea5e9',
+    desc: 'Pengiriman otomatis ikan segar (Lele, Nila, Gurame, Patin, Bandeng, Udang, Arwana) dari gudang ke pasar ekspor dingin (+13% bonus kontrak).',
+  },
+  pt_indofood_olahan: {
+    id: 'pt_indofood_olahan',
+    companyName: 'PT Indofood & Distribusi Nasional',
+    sectorLabel: 'Produk Olahan Pabrik',
+    emoji: '🏭',
+    category: 'processed',
+    minLevel: 7,
+    signFee: 38_000,
+    priceBonus: 0.16,
+    accentHex: '#a855f7',
+    desc: 'Kontrak offtake skala pabrik untuk Tepung, Keju, Susu UHT, Sosis, Daging Kemasan, Kain Wol, Abon & Presto (+16% bonus kontrak!).',
+  },
+  pt_wilmar_sawit: {
+    id: 'pt_wilmar_sawit',
+    companyName: 'PT Wilmar & Sinarmas Ekspor CPO',
+    sectorLabel: 'Sawit, CPO & Biodiesel',
+    emoji: '🌴',
+    category: 'palm',
+    minLevel: 8,
+    signFee: 85_000,
+    priceBonus: 0.18,
+    accentHex: '#84cc16',
+    desc: 'Kontrak ekspor pelabuhan utama untuk TBS Sawit, Minyak CPO & Biodiesel langsung dari gudang dengan premi +18%!',
+  },
+};
+
+export const NON_AUTOSELL_ITEMS = new Set<string>([
+  'manure',
+  'goat_manure',
+  'cow_manure',
+]);
 
 export const DEFAULT_FINANCE_STATS = {
   totalSalesRevenue: 0,

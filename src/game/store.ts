@@ -3,6 +3,8 @@ import { soundEngine } from './audio';
 import {
   ANIMAL_NAMES,
   ANIMALS,
+  AUTO_PLANT_MIN_LEVEL,
+  AUTO_SELL_MIN_LEVEL,
   buildGridLayoutFromLegacy,
   checkGridPlacement,
   checkRectPlacement,
@@ -10,10 +12,12 @@ import {
   computeCustomBuildingBonuses,
   computeSmartRoadWaypoints,
   computeZoneWorldCoords,
+  CORPORATE_CONTRACTS,
   createDefaultRoadTiles,
   CROPS,
   CUSTOM_BUILDINGS,
   DAILY_QUESTS,
+  DEFAULT_AUTOMATION_CONFIG,
   DEFAULT_FINANCE_STATS,
   DEFAULT_GRID_LAYOUT,
   DEFAULT_IOT_UNLOCKED,
@@ -51,6 +55,7 @@ import {
   LONGYAM_COST,
   LONGYAM_UNLOCK_LEVEL,
   MARKET_EVENTS,
+  NON_AUTOSELL_ITEMS,
   OUTER_USAGE_COSTS,
   PALM_INITIAL_COST,
   PALM_UNLOCK_LEVEL,
@@ -83,10 +88,12 @@ import { evaluateDailyQuest, evaluateStoryQuest } from './quests';
 import {
   AnimalSpecies,
   AnnualFinanceReport,
+  AutomationConfig,
   BuildingLevel,
   BuildingUpgradeTask,
   ClimateAnomaly,
   CoopRoomInfo,
+  CorporateContractId,
   CropId,
   CustomBuildingKind,
   FacilityId,
@@ -359,6 +366,14 @@ interface GameStore extends GameSnapshot {
   calmCitizens: () => void;
   confirmBankruptcyReset: () => void;
 
+  // Otomasi Level Tinggi (Tanam Otomatis & TTD Kontrak Perusahaan Jual Otomatis Gudang)
+  updateAutomation: (patch: Partial<AutomationConfig>) => void;
+  signCorporateContract: (contractId: CorporateContractId) => void;
+  cancelCorporateContract: (contractId: CorporateContractId) => void;
+  runAutoSellContracts: (silentIfEmpty?: boolean) => void;
+  autoPlantOnePlot: (plotId: number) => void;
+  autoRestockOnePond: (pondId: number) => void;
+
   // Persistence
   exportSnapshot: () => GameSnapshot;
   loadSnapshot: (snap: GameSnapshot, applyOffline?: boolean) => void;
@@ -402,6 +417,7 @@ function adjustInv(
 }
 
 let staffWorkAccum = 0;
+let autoSellTickToggle = 0;
 let isHydratingSnapshot = false;
 
 function mergeFinance(
@@ -2360,6 +2376,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       staffWorkAccum += dt;
       if (staffWorkAccum >= 4.5) {
         staffWorkAccum = 0;
+        autoSellTickToggle += 1;
+        const autoCfg = state.automation ?? DEFAULT_AUTOMATION_CONFIG;
         const workedIds = new Set<string>();
         for (const st of nextStaff) {
           if (st.role === 'kebun') {
@@ -2368,10 +2386,19 @@ export const useGameStore = create<GameStore>((set, get) => ({
               staffActionsToRun.push(() => get().harvestPlot(readyPlot.id));
               workedIds.add(st.id);
             } else {
-              const dryPlot = plots.find((p) => p.unlocked && p.cropId && !p.watered);
-              if (dryPlot) {
-                staffActionsToRun.push(() => get().waterPlot(dryPlot.id));
+              const emptyPlot =
+                state.level >= AUTO_PLANT_MIN_LEVEL && autoCfg.autoPlantEnabled
+                  ? plots.find((p) => p.unlocked && !p.cropId)
+                  : undefined;
+              if (emptyPlot) {
+                staffActionsToRun.push(() => get().autoPlantOnePlot(emptyPlot.id));
                 workedIds.add(st.id);
+              } else {
+                const dryPlot = plots.find((p) => p.unlocked && p.cropId && !p.watered);
+                if (dryPlot) {
+                  staffActionsToRun.push(() => get().waterPlot(dryPlot.id));
+                  workedIds.add(st.id);
+                }
               }
             }
           } else if (st.role === 'ternak') {
@@ -2401,10 +2428,19 @@ export const useGameStore = create<GameStore>((set, get) => ({
               staffActionsToRun.push(() => get().harvestLongyamChickens(readyLongyam.id));
               workedIds.add(st.id);
             } else {
-              const unfedPond = ponds.find((p) => p.unlocked && p.fishSpecies && !p.fed);
-              if (unfedPond && (nextInventory.feed_fish ?? 0) > 0) {
-                staffActionsToRun.push(() => get().feedPond(unfedPond.id));
+              const emptyPond =
+                state.level >= AUTO_PLANT_MIN_LEVEL && autoCfg.autoRestockFishEnabled
+                  ? ponds.find((p) => p.unlocked && !p.fishSpecies)
+                  : undefined;
+              if (emptyPond) {
+                staffActionsToRun.push(() => get().autoRestockOnePond(emptyPond.id));
                 workedIds.add(st.id);
+              } else {
+                const unfedPond = ponds.find((p) => p.unlocked && p.fishSpecies && !p.fed);
+                if (unfedPond && (nextInventory.feed_fish ?? 0) > 0) {
+                  staffActionsToRun.push(() => get().feedPond(unfedPond.id));
+                  workedIds.add(st.id);
+                }
               }
             }
           } else if (st.role === 'olahan') {
@@ -2427,6 +2463,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
             );
             if (readyParcel) {
               staffActionsToRun.push(() => get().harvestOuterParcel(readyParcel));
+              workedIds.add(st.id);
+            } else if (
+              autoSellTickToggle % 2 === 0 &&
+              state.level >= AUTO_SELL_MIN_LEVEL &&
+              autoCfg.autoSellEnabled &&
+              autoCfg.signedContracts.length > 0
+            ) {
+              staffActionsToRun.push(() => get().runAutoSellContracts(true));
               workedIds.add(st.id);
             }
           } else if (st.role === 'mbg_driver' && hasMbgKitchen) {
@@ -4072,6 +4116,271 @@ export const useGameStore = create<GameStore>((set, get) => ({
     );
   },
 
+  updateAutomation: (patch) => {
+    const s = get();
+    const cur = s.automation ?? DEFAULT_AUTOMATION_CONFIG;
+    const hasKebun = (s.staff ?? []).some((st) => st.role === 'kebun');
+    const hasEmpang = (s.staff ?? []).some((st) => st.role === 'empang');
+    const hasLogistik = (s.staff ?? []).some((st) => st.role === 'logistik');
+
+    if (patch.autoPlantEnabled) {
+      if (s.level < AUTO_PLANT_MIN_LEVEL) {
+        s.pushToast(`🔒 Tanam Otomatis terbuka mulai Level ${AUTO_PLANT_MIN_LEVEL}!`, 'warn');
+        return;
+      }
+      if (!hasKebun) {
+        s.pushToast('👷 Rekrut Mandor Perkebunan dulu di menu Pegawai untuk Tanam Otomatis!', 'warn');
+        return;
+      }
+    }
+    if (patch.autoRestockFishEnabled) {
+      if (s.level < AUTO_PLANT_MIN_LEVEL) {
+        s.pushToast(`🔒 Tebar Ikan Otomatis terbuka mulai Level ${AUTO_PLANT_MIN_LEVEL}!`, 'warn');
+        return;
+      }
+      if (!hasEmpang) {
+        s.pushToast('👷 Rekrut Teknisi Empang & Longyam dulu di menu Pegawai!', 'warn');
+        return;
+      }
+    }
+    if (patch.autoSellEnabled) {
+      if (s.level < AUTO_SELL_MIN_LEVEL) {
+        s.pushToast(`🔒 Jual Otomatis Gudang terbuka mulai Level ${AUTO_SELL_MIN_LEVEL}!`, 'warn');
+        return;
+      }
+      if (!hasLogistik) {
+        s.pushToast('💼 Rekrut Koordinator Pasar & Kavling dulu di menu Pegawai!', 'warn');
+        return;
+      }
+      if ((patch.signedContracts ?? cur.signedContracts).length === 0) {
+        s.pushToast('✍️ TTD minimal 1 Kontrak Perusahaan dulu agar barang gudang terserap otomatis!', 'warn');
+        return;
+      }
+    }
+
+    set({
+      automation: {
+        ...DEFAULT_AUTOMATION_CONFIG,
+        ...cur,
+        ...patch,
+      },
+      dirty: true,
+    });
+    soundEngine.playSfx('click');
+  },
+
+  signCorporateContract: (contractId) => {
+    const s = get();
+    const def = CORPORATE_CONTRACTS[contractId];
+    if (!def) return;
+    const cur = s.automation ?? DEFAULT_AUTOMATION_CONFIG;
+    if (cur.signedContracts.includes(contractId)) return;
+    const hasLogistik = (s.staff ?? []).some((st) => st.role === 'logistik');
+    if (s.level < def.minLevel) {
+      s.pushToast(`🔒 Kontrak ${def.companyName} butuh Level ${def.minLevel}!`, 'warn');
+      return;
+    }
+    if (!hasLogistik) {
+      s.pushToast('💼 Rekrut Koordinator Pasar & Kavling dulu di menu Pegawai untuk TTD kontrak!', 'warn');
+      return;
+    }
+    if (s.coins < def.signFee) {
+      s.pushToast(`Koin kurang! Biaya materai & jaminan kontrak ${formatRupiah(def.signFee)}.`, 'warn');
+      return;
+    }
+    set({
+      coins: s.coins - def.signFee,
+      finance: mergeFinance(s.finance, { buildExp: def.signFee }),
+      automation: {
+        ...DEFAULT_AUTOMATION_CONFIG,
+        ...cur,
+        autoSellEnabled: true,
+        signedContracts: [...cur.signedContracts, contractId],
+      },
+      dirty: true,
+    });
+    soundEngine.playSfx('coin');
+    s.pushToast(
+      `✍️ Kontrak ${def.companyName} resmi ditandatangani! Jual otomatis +${Math.round(def.priceBonus * 100)}% aktif!`,
+      'success'
+    );
+  },
+
+  cancelCorporateContract: (contractId) => {
+    const s = get();
+    const def = CORPORATE_CONTRACTS[contractId];
+    const cur = s.automation ?? DEFAULT_AUTOMATION_CONFIG;
+    const nextContracts = cur.signedContracts.filter((c) => c !== contractId);
+    set({
+      automation: {
+        ...DEFAULT_AUTOMATION_CONFIG,
+        ...cur,
+        signedContracts: nextContracts,
+        autoSellEnabled: nextContracts.length > 0 ? cur.autoSellEnabled : false,
+      },
+      dirty: true,
+    });
+    soundEngine.playSfx('click');
+    if (def) {
+      s.pushToast(`Kontrak ${def.companyName} diputus.`, 'info');
+    }
+  },
+
+  autoPlantOnePlot: (plotId) => {
+    const s = get();
+    const cur = s.automation ?? DEFAULT_AUTOMATION_CONFIG;
+    if (s.level < AUTO_PLANT_MIN_LEVEL || !cur.autoPlantEnabled) return;
+    const plot = s.plots.find((p) => p.id === plotId);
+    if (!plot || !plot.unlocked || plot.cropId) return;
+
+    const cropId = CROPS[cur.autoPlantCrop] ? cur.autoPlantCrop : 'corn';
+    const crop = CROPS[cropId];
+    let inv = { ...s.inventory };
+    let coins = s.coins;
+    let purchaseCost = 0;
+
+    if ((inv[crop.seedId] ?? 0) >= 1) {
+      inv = adjustInv(inv, crop.seedId, -1);
+    } else {
+      const seedCost = s.getEffectiveBuyPrice(crop.seedId);
+      if (coins < seedCost) return; // Tunggu saldo cukup untuk gulung modal
+      coins -= seedCost;
+      purchaseCost = seedCost;
+    }
+
+    let appliedFert: FertilizerId | null = null;
+    if (cur.autoPlantUseFert) {
+      if ((inv.fert_npk ?? 0) >= 1) {
+        inv = adjustInv(inv, 'fert_npk', -1);
+        appliedFert = 'fert_npk';
+      } else if ((inv.fert_compost ?? 0) >= 1) {
+        inv = adjustInv(inv, 'fert_compost', -1);
+        appliedFert = 'fert_compost';
+      }
+    }
+
+    set({
+      coins,
+      inventory: inv,
+      plots: s.plots.map((p) =>
+        p.id === plotId
+          ? {
+              ...p,
+              cropId,
+              progress: 0,
+              watered: s.hasIrrigationPump || s.weather === 'rainy' || s.weather === 'stormy',
+              fertilizer: appliedFert,
+            }
+          : p
+      ),
+      finance: purchaseCost > 0 ? mergeFinance(s.finance, { purchaseExp: purchaseCost }) : s.finance,
+      dirty: true,
+    });
+  },
+
+  autoRestockOnePond: (pondId) => {
+    const s = get();
+    const cur = s.automation ?? DEFAULT_AUTOMATION_CONFIG;
+    if (s.level < AUTO_PLANT_MIN_LEVEL || !cur.autoRestockFishEnabled) return;
+    const pond = s.ponds.find((p) => p.id === pondId);
+    if (!pond || !pond.unlocked || pond.fishSpecies) return;
+
+    const sp: FishSpecies = FISH[cur.autoRestockFishSpecies] ? cur.autoRestockFishSpecies : 'catfish';
+    const def = FISH[sp];
+    let inv = { ...s.inventory };
+    let coins = s.coins;
+    let purchaseCost = 0;
+
+    if ((inv[def.fryId] ?? 0) >= 1) {
+      inv = adjustInv(inv, def.fryId, -1);
+    } else {
+      const fryCost = s.getEffectiveBuyPrice(def.fryId);
+      if (coins < fryCost) return;
+      coins -= fryCost;
+      purchaseCost = fryCost;
+    }
+
+    set({
+      coins,
+      inventory: inv,
+      ponds: s.ponds.map((p) =>
+        p.id === pondId ? { ...p, fishSpecies: sp, progress: 0, fed: p.hasLongyam } : p
+      ),
+      finance: purchaseCost > 0 ? mergeFinance(s.finance, { purchaseExp: purchaseCost }) : s.finance,
+      dirty: true,
+    });
+  },
+
+  runAutoSellContracts: (silentIfEmpty = false) => {
+    const s = get();
+    const cur = s.automation ?? DEFAULT_AUTOMATION_CONFIG;
+    const hasLogistik = (s.staff ?? []).some((st) => st.role === 'logistik');
+    if (s.level < AUTO_SELL_MIN_LEVEL || !hasLogistik || cur.signedContracts.length === 0) {
+      if (!silentIfEmpty) {
+        s.pushToast('Pastikan Level 6+, Koordinator Pasar direkrut & minimal 1 kontrak aktif!', 'warn');
+      }
+      return;
+    }
+
+    const activeDefs = cur.signedContracts
+      .map((cid) => CORPORATE_CONTRACTS[cid])
+      .filter(Boolean);
+    const keepBuffer = Math.max(0, cur.autoSellKeepBuffer ?? 5);
+
+    let inv = { ...s.inventory };
+    let totalEarn = 0;
+    let totalQty = 0;
+    const usedCompanies = new Set<string>();
+
+    (Object.keys(inv) as ItemId[]).forEach((itemId) => {
+      if (NON_AUTOSELL_ITEMS.has(itemId)) return;
+      const itemDef = ITEMS[itemId];
+      if (!itemDef) return;
+      if (itemDef.category === 'seed' || itemDef.category === 'supply' || itemDef.category === 'fry') {
+        return;
+      }
+      const matched = activeDefs.find((c) => c.category === itemDef.category);
+      if (!matched) return;
+
+      const have = inv[itemId] ?? 0;
+      const sellQty = have - keepBuffer;
+      if (sellQty <= 0) return;
+
+      const unitPrice = Math.round(s.getEffectiveSellPrice(itemId) * (1 + matched.priceBonus));
+      totalEarn += unitPrice * sellQty;
+      totalQty += sellQty;
+      usedCompanies.add(matched.companyName.split(' ').slice(0, 2).join(' '));
+      inv = adjustInv(inv, itemId, -sellQty);
+    });
+
+    if (totalQty <= 0) {
+      if (!silentIfEmpty) {
+        s.pushToast(`Belum ada surplus barang di atas cadangan (${keepBuffer} item) untuk dikirim.`, 'info');
+      }
+      return;
+    }
+
+    set({
+      coins: s.coins + totalEarn,
+      inventory: inv,
+      stats: { ...s.stats, totalEarned: s.stats.totalEarned + totalEarn },
+      finance: mergeFinance(s.finance, { salesRev: totalEarn, salesCount: 1 }),
+      automation: {
+        ...DEFAULT_AUTOMATION_CONFIG,
+        ...cur,
+        contractRevenueTotal: (cur.contractRevenueTotal ?? 0) + totalEarn,
+        contractShipmentsCount: (cur.contractShipmentsCount ?? 0) + 1,
+      },
+      dirty: true,
+    });
+    soundEngine.playSfx('coin');
+    const compLabel = Array.from(usedCompanies).slice(0, 2).join(' & ');
+    s.pushToast(
+      `📑 Kontrak ${compLabel}: kirim ${totalQty} barang gudang (+${formatRupiah(totalEarn)})!`,
+      'success'
+    );
+  },
+
   exportSnapshot: () => {
     const s = get();
     return {
@@ -4121,6 +4430,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       finance: s.finance ?? { ...DEFAULT_FINANCE_STATS, history: [] },
       lastPayrollMonthKey: s.lastPayrollMonthKey ?? '2026-0',
       unrest: s.unrest ?? { ...DEFAULT_UNREST },
+      automation: s.automation ?? { ...DEFAULT_AUTOMATION_CONFIG, signedContracts: [] },
       lastSavedAt: Date.now(),
     };
   },
@@ -4211,6 +4521,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
       unrest: {
         ...DEFAULT_UNREST,
         ...(snap.unrest ?? {}),
+      },
+      automation: {
+        ...DEFAULT_AUTOMATION_CONFIG,
+        ...(snap.automation ?? {}),
+        signedContracts: Array.isArray(snap.automation?.signedContracts)
+          ? snap.automation!.signedContracts
+          : [],
       },
       farmhouse: {
         ...defaultHouse,

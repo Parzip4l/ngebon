@@ -659,6 +659,39 @@ export interface UnrestState {
   bankruptcyCount?: number;
 }
 
+export type CorporateContractId =
+  | 'pt_bulog_pangan'
+  | 'pt_indolakto_ternak'
+  | 'pt_bahari_ikan'
+  | 'pt_indofood_olahan'
+  | 'pt_wilmar_sawit';
+
+export interface CorporateContractDef {
+  id: CorporateContractId;
+  companyName: string;
+  sectorLabel: string;
+  emoji: string;
+  category: 'crop' | 'livestock_product' | 'fish' | 'processed' | 'palm';
+  minLevel: number;
+  signFee: number;
+  priceBonus: number; // e.g. 0.12 = +12% harga jual kontrak!
+  accentHex: string;
+  desc: string;
+}
+
+export interface AutomationConfig {
+  autoPlantEnabled: boolean;
+  autoPlantCrop: CropId;
+  autoPlantUseFert: boolean;
+  autoRestockFishEnabled: boolean;
+  autoRestockFishSpecies: FishSpecies;
+  autoSellEnabled: boolean;
+  autoSellKeepBuffer: number; // Sisakan cadangan stok di gudang (0, 5, 10, 20)
+  signedContracts: CorporateContractId[];
+  contractRevenueTotal: number;
+  contractShipmentsCount: number;
+}
+
 export interface GameSnapshot {
   version: number;
   farmName: string;
@@ -714,6 +747,7 @@ export interface GameSnapshot {
   finance?: FinanceStats;
   lastPayrollMonthKey?: string;
   unrest?: UnrestState;
+  automation?: AutomationConfig;
   lastSavedAt: number;
 }
 

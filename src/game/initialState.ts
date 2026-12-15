@@ -1,6 +1,7 @@
 import {
   createDefaultRoadTiles,
   CUSTOMER_NAMES,
+  DEFAULT_AUTOMATION_CONFIG,
   DEFAULT_FINANCE_STATS,
   DEFAULT_GRID_LAYOUT,
   DEFAULT_IOT_UNLOCKED,
@@ -464,6 +465,7 @@ export function createInitialSnapshot(farmName = 'Kebun Nusantara'): GameSnapsho
       riotReport: null,
       bankruptcyCount: 0,
     },
+    automation: { ...DEFAULT_AUTOMATION_CONFIG, signedContracts: [] },
     lastSavedAt: Date.now(),
   };
 }

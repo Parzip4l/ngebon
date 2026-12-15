@@ -4,11 +4,18 @@ import { GridBlueprint2D } from './GridBlueprint2D';
 import { UpgradeProgressCard } from './UpgradeProgressCard';
 import {
   ANIMALS,
+  AUTO_PLANT_MIN_LEVEL,
+  AUTO_SELL_MIN_LEVEL,
+  CORPORATE_CONTRACT_ORDER,
+  CORPORATE_CONTRACTS,
+  CROPS,
   CUSTOM_BUILDINGS,
+  DEFAULT_AUTOMATION_CONFIG,
   DEFAULT_FINANCE_STATS,
   DEFAULT_IOT_UNLOCKED,
   FACILITIES,
   findActiveUpgrade,
+  FISH,
   formatCountdown,
   getIndonesianCalendar,
   getLevelRank,
@@ -35,7 +42,9 @@ import { getAllQuestViews } from '../game/quests';
 import { useGameStore } from '../game/store';
 import {
   AnimalSpecies,
+  CropId,
   FacilityId,
+  FishSpecies,
   IotTechId,
   ItemCategory,
   ItemId,
@@ -319,6 +328,72 @@ export const ManagementModal: React.FC = () => {
                     </button>
                   )}
                 </div>
+
+                {/* Compact Corporate Auto-Sell Warehouse Status Strip */}
+                {(() => {
+                  const autoCfg = snap.automation ?? DEFAULT_AUTOMATION_CONFIG;
+                  const hasLogistik = (snap.staff ?? []).some((st) => st.role === 'logistik');
+                  const unlockedAutoSell = snap.level >= AUTO_SELL_MIN_LEVEL && hasLogistik;
+                  return (
+                    <div className="p-3 rounded-2xl bg-indigo-950/35 border border-indigo-400/30 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-extrabold text-indigo-200 flex items-center gap-1.5 flex-wrap">
+                          <span>📑 Jual Otomatis Kontrak Perusahaan</span>
+                          <span
+                            className={`text-[10px] px-1.5 py-0.5 rounded font-extrabold ${
+                              autoCfg.autoSellEnabled && autoCfg.signedContracts.length > 0 && unlockedAutoSell
+                                ? 'bg-emerald-500/25 text-emerald-300'
+                                : 'bg-stone-800 text-stone-400'
+                            }`}
+                          >
+                            {autoCfg.autoSellEnabled && autoCfg.signedContracts.length > 0 && unlockedAutoSell
+                              ? `AKTIF (${autoCfg.signedContracts.length}/5 Mitra)`
+                              : unlockedAutoSell
+                                ? 'NONAKTIF'
+                                : `Syarat: Lv.${AUTO_SELL_MIN_LEVEL} + Koordinator Pasar`}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-stone-300 mt-0.5">
+                          Cadangan stok aman: <span className="font-bold text-amber-300">{autoCfg.autoSellKeepBuffer} item/jenis</span> • Omzet kontrak:{' '}
+                          <span className="font-bold text-emerald-300">{formatRupiah(autoCfg.contractRevenueTotal ?? 0)}</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                        {unlockedAutoSell && autoCfg.signedContracts.length > 0 && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                snap.updateAutomation({ autoSellEnabled: !autoCfg.autoSellEnabled })
+                              }
+                              className={`px-2.5 py-1.5 rounded-xl font-extrabold text-[11px] ${
+                                autoCfg.autoSellEnabled
+                                  ? 'bg-emerald-500 text-stone-950'
+                                  : 'bg-white/10 text-stone-200 hover:bg-white/20'
+                              }`}
+                            >
+                              {autoCfg.autoSellEnabled ? '✅ Auto ON' : 'Auto OFF'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => snap.runAutoSellContracts(false)}
+                              className="px-2.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-[11px]"
+                            >
+                              🚚 Kirim Sekarang
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setActivePanel('market')}
+                          className="px-2.5 py-1.5 rounded-xl bg-indigo-500/30 hover:bg-indigo-500/45 border border-indigo-400/40 text-indigo-100 font-bold text-[11px]"
+                        >
+                          ✍️ Kelola Kontrak →
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Search Bar + Category Chips */}
                 <div className="space-y-2">
@@ -798,6 +873,314 @@ export const ManagementModal: React.FC = () => {
                   })}
                 </div>
               </div>
+
+              {/* === OTOMASI LEVEL TINGGI: TTD KONTRAK PERUSAHAAN (JUAL OTOMATIS) & TANAM OTOMATIS === */}
+              {(() => {
+                const autoCfg = snap.automation ?? DEFAULT_AUTOMATION_CONFIG;
+                const staffList = snap.staff ?? [];
+                const hasKebun = staffList.some((st) => st.role === 'kebun');
+                const hasEmpang = staffList.some((st) => st.role === 'empang');
+                const hasLogistik = staffList.some((st) => st.role === 'logistik');
+                const canAutoPlant = snap.level >= AUTO_PLANT_MIN_LEVEL && hasKebun;
+                const canAutoFish = snap.level >= AUTO_PLANT_MIN_LEVEL && hasEmpang;
+                const canAutoSell = snap.level >= AUTO_SELL_MIN_LEVEL && hasLogistik;
+
+                return (
+                  <div className="space-y-3.5 pt-2 border-t border-white/10">
+                    {/* 1. KONTRAK SUPLAI PERUSAHAAN (JUAL OTOMATIS GUDANG) */}
+                    <div className="p-3.5 rounded-2xl bg-indigo-950/35 border border-indigo-400/35 space-y-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-extrabold text-indigo-200 flex items-center gap-1.5">
+                            ✍️ TTD Kontrak Perusahaan &amp; Jual Otomatis Gudang
+                          </h3>
+                          <p className="text-[11px] text-stone-300 mt-0.5">
+                            Tekan kontrak resmi dengan perusahaan besar agar surplus stok gudang langsung terserap otomatis dengan bonus harga jual hingga +18%!
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${
+                              snap.level >= AUTO_SELL_MIN_LEVEL
+                                ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300'
+                                : 'bg-rose-500/20 border-rose-400/40 text-rose-200'
+                            }`}
+                          >
+                            {snap.level >= AUTO_SELL_MIN_LEVEL ? '✅' : '🔒'} Lv.{AUTO_SELL_MIN_LEVEL}+
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => !hasLogistik && setActivePanel('staff')}
+                            className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${
+                              hasLogistik
+                                ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300'
+                                : 'bg-amber-500/20 border-amber-400/40 text-amber-200 hover:bg-amber-500/30'
+                            }`}
+                          >
+                            {hasLogistik ? '✅ Koordinator Pasar' : '💼 Rekrut Koordinator Pasar'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Controls Bar: Toggle + Keep Buffer + Manual Dispatch */}
+                      <div className="p-2.5 rounded-xl bg-black/30 border border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <button
+                            type="button"
+                            disabled={!canAutoSell || autoCfg.signedContracts.length === 0}
+                            onClick={() =>
+                              snap.updateAutomation({ autoSellEnabled: !autoCfg.autoSellEnabled })
+                            }
+                            className={`px-3 py-1.5 rounded-lg font-extrabold text-[11px] transition disabled:opacity-40 ${
+                              autoCfg.autoSellEnabled && autoCfg.signedContracts.length > 0 && canAutoSell
+                                ? 'bg-emerald-500 text-stone-950 shadow'
+                                : 'bg-white/10 hover:bg-white/20 text-stone-200'
+                            }`}
+                          >
+                            {autoCfg.autoSellEnabled && autoCfg.signedContracts.length > 0 && canAutoSell
+                              ? '✅ Jual Otomatis: ON'
+                              : '⏸️ Jual Otomatis: OFF'}
+                          </button>
+                          <div className="flex items-center gap-1 text-[11px] text-stone-300">
+                            <span>Cadangan stok:</span>
+                            {[0, 5, 10, 20].map((buf) => (
+                              <button
+                                key={buf}
+                                type="button"
+                                onClick={() => snap.updateAutomation({ autoSellKeepBuffer: buf })}
+                                className={`px-2 py-0.5 rounded font-bold text-[10px] ${
+                                  autoCfg.autoSellKeepBuffer === buf
+                                    ? 'bg-amber-400 text-stone-950'
+                                    : 'bg-white/10 text-stone-300 hover:bg-white/20'
+                                }`}
+                              >
+                                {buf}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] text-emerald-300 font-bold">
+                            Total: {formatRupiah(autoCfg.contractRevenueTotal ?? 0)} ({autoCfg.contractShipmentsCount ?? 0}×)
+                          </span>
+                          <button
+                            type="button"
+                            disabled={!canAutoSell || autoCfg.signedContracts.length === 0}
+                            onClick={() => snap.runAutoSellContracts(false)}
+                            className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-[11px] disabled:opacity-35"
+                          >
+                            🚚 Kirim Sekarang
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* 5 Corporate Partner Cards */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {CORPORATE_CONTRACT_ORDER.map((cid) => {
+                          const cDef = CORPORATE_CONTRACTS[cid];
+                          const signed = autoCfg.signedContracts.includes(cid);
+                          const lvlOk = snap.level >= cDef.minLevel;
+                          const canSign = lvlOk && hasLogistik && coins >= cDef.signFee;
+                          return (
+                            <div
+                              key={cid}
+                              className={`p-3 rounded-xl border flex flex-col justify-between gap-2 ${
+                                signed
+                                  ? 'bg-emerald-950/45 border-emerald-400/50'
+                                  : 'bg-white/5 border-white/10'
+                              }`}
+                            >
+                              <div>
+                                <div className="flex items-start justify-between gap-1.5">
+                                  <div className="font-extrabold text-xs text-stone-100 leading-tight">
+                                    {cDef.emoji} {cDef.companyName}
+                                  </div>
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 font-extrabold shrink-0">
+                                    +{Math.round(cDef.priceBonus * 100)}%
+                                  </span>
+                                </div>
+                                <div className="text-[10px] font-bold text-indigo-300 mt-0.5">
+                                  Sektor: {cDef.sectorLabel} • Min Lv.{cDef.minLevel}
+                                </div>
+                                <p className="text-[11px] text-stone-300 leading-snug mt-1">
+                                  {cDef.desc}
+                                </p>
+                              </div>
+                              {signed ? (
+                                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/10">
+                                  <span className="text-[10px] font-extrabold text-emerald-300">
+                                    ✅ Kontrak TTD Aktif
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => snap.cancelCorporateContract(cid)}
+                                    className="px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 text-[10px] font-bold"
+                                  >
+                                    Putus Kontrak
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={!canSign}
+                                  onClick={() => snap.signCorporateContract(cid)}
+                                  className="w-full py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-[11px] disabled:opacity-35"
+                                >
+                                  {!lvlOk
+                                    ? `🔒 Terbuka Lv.${cDef.minLevel}`
+                                    : !hasLogistik
+                                      ? '💼 Rekrut Koordinator Pasar Dulu'
+                                      : `✍️ TTD Kontrak (${formatRupiah(cDef.signFee)})`}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* 2. TANAM OTOMATIS & TEBAR IKAN OTOMATIS (GULUNG DUIT) */}
+                    <div className="p-3.5 rounded-2xl bg-emerald-950/35 border border-emerald-500/35 space-y-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-extrabold text-emerald-200">
+                            🌱 Tanam &amp; Tebar Ikan Otomatis (Gulung Modal)
+                          </h3>
+                          <p className="text-[11px] text-stone-300 mt-0.5">
+                            Mandor Perkebunan &amp; Teknisi Empang otomatis menanam ulang petak/empang kosong dan membeli bibit otomatis saat stok habis agar perputaran uang mengalir terus!
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${
+                              snap.level >= AUTO_PLANT_MIN_LEVEL
+                                ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300'
+                                : 'bg-rose-500/20 border-rose-400/40 text-rose-200'
+                            }`}
+                          >
+                            {snap.level >= AUTO_PLANT_MIN_LEVEL ? '✅' : '🔒'} Lv.{AUTO_PLANT_MIN_LEVEL}+
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => !hasKebun && setActivePanel('staff')}
+                            className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${
+                              hasKebun
+                                ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300'
+                                : 'bg-amber-500/20 border-amber-400/40 text-amber-200'
+                            }`}
+                          >
+                            {hasKebun ? '✅ Mandor Kebun' : '🧑‍🌾 Rekrut Mandor Kebun'}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {/* Auto-Plant Crops */}
+                        <div className="p-3 rounded-xl bg-black/30 border border-white/10 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-extrabold text-stone-100">
+                              🌾 Tanam Ladang Otomatis
+                            </span>
+                            <button
+                              type="button"
+                              disabled={!canAutoPlant}
+                              onClick={() =>
+                                snap.updateAutomation({ autoPlantEnabled: !autoCfg.autoPlantEnabled })
+                              }
+                              className={`px-2.5 py-1 rounded-lg font-extrabold text-[11px] disabled:opacity-35 ${
+                                autoCfg.autoPlantEnabled && canAutoPlant
+                                  ? 'bg-emerald-500 text-stone-950'
+                                  : 'bg-white/10 text-stone-300'
+                              }`}
+                            >
+                              {autoCfg.autoPlantEnabled && canAutoPlant ? 'ON' : 'OFF'}
+                            </button>
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {(Object.keys(CROPS) as CropId[]).map((cid) => (
+                              <button
+                                key={cid}
+                                type="button"
+                                onClick={() => snap.updateAutomation({ autoPlantCrop: cid })}
+                                className={`px-2 py-1 rounded-lg text-[10px] font-bold border ${
+                                  autoCfg.autoPlantCrop === cid
+                                    ? 'bg-amber-400 border-amber-300 text-stone-950'
+                                    : 'bg-white/5 border-white/10 text-stone-300 hover:bg-white/10'
+                                }`}
+                              >
+                                {ITEMS[CROPS[cid].seedId].emoji} {CROPS[cid].name}
+                              </button>
+                            ))}
+                          </div>
+                          <label className="flex items-center gap-2 text-[11px] text-stone-300 cursor-pointer pt-1">
+                            <input
+                              type="checkbox"
+                              checked={autoCfg.autoPlantUseFert}
+                              onChange={(e) =>
+                                snap.updateAutomation({ autoPlantUseFert: e.target.checked })
+                              }
+                              className="accent-emerald-400"
+                            />
+                            <span>Otomatis tabur Pupuk Kompos / NPK jika tersedia di gudang</span>
+                          </label>
+                        </div>
+
+                        {/* Auto-Restock Fish */}
+                        <div className="p-3 rounded-xl bg-black/30 border border-white/10 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-extrabold text-stone-100">
+                              🐟 Tebar Ikan Empang Otomatis
+                            </span>
+                            <button
+                              type="button"
+                              disabled={!canAutoFish}
+                              onClick={() =>
+                                snap.updateAutomation({
+                                  autoRestockFishEnabled: !autoCfg.autoRestockFishEnabled,
+                                })
+                              }
+                              className={`px-2.5 py-1 rounded-lg font-extrabold text-[11px] disabled:opacity-35 ${
+                                autoCfg.autoRestockFishEnabled && canAutoFish
+                                  ? 'bg-sky-400 text-stone-950'
+                                  : 'bg-white/10 text-stone-300'
+                              }`}
+                            >
+                              {autoCfg.autoRestockFishEnabled && canAutoFish ? 'ON' : 'OFF'}
+                            </button>
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {(Object.keys(FISH) as FishSpecies[]).map((fsp) => (
+                              <button
+                                key={fsp}
+                                type="button"
+                                onClick={() =>
+                                  snap.updateAutomation({ autoRestockFishSpecies: fsp })
+                                }
+                                className={`px-2 py-1 rounded-lg text-[10px] font-bold border ${
+                                  autoCfg.autoRestockFishSpecies === fsp
+                                    ? 'bg-sky-400 border-sky-300 text-stone-950'
+                                    : 'bg-white/5 border-white/10 text-stone-300 hover:bg-white/10'
+                                }`}
+                              >
+                                {ITEMS[FISH[fsp].fryId].emoji} {FISH[fsp].name}
+                              </button>
+                            ))}
+                          </div>
+                          {!hasEmpang && (
+                            <button
+                              type="button"
+                              onClick={() => setActivePanel('staff')}
+                              className="text-[10px] text-amber-300 underline font-bold"
+                            >
+                              🐟 Rekrut Teknisi Empang &amp; Longyam dulu untuk mengaktifkan
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div>
                 <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300 mb-2 flex items-center gap-1.5">
