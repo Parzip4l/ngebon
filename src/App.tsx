@@ -11,6 +11,7 @@ import { ManagementModal } from './components/ManagementModal';
 import { QuestTracker } from './components/QuestTracker';
 import { Scene2D } from './components/Scene2D';
 import { Scene3D } from './components/Scene3D';
+import { SuperadminPage } from './components/SuperadminPage';
 import { TopHud } from './components/TopHud';
 import { VisitBanner } from './components/VisitBanner';
 import { useGameStore } from './game/store';
@@ -24,6 +25,15 @@ import {
 import { apiCoopPoll } from './services/coopApi';
 import { apiClaimFriendHelps } from './services/friendsApi';
 
+function checkIsAdminRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  if (params.has('superadmin') || params.has('admin')) return true;
+  const hash = window.location.hash.toLowerCase();
+  if (hash === '#superadmin' || hash === '#/superadmin' || hash === '#admin') return true;
+  return false;
+}
+
 export const App: React.FC = () => {
   const viewMode = useGameStore((s) => s.viewMode);
   const toasts = useGameStore((s) => s.toasts);
@@ -33,8 +43,40 @@ export const App: React.FC = () => {
   const [authChecked, setAuthChecked] = useState(false);
   const [serverOnline, setServerOnline] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [isAdminPage, setIsAdminPage] = useState<boolean>(() => checkIsAdminRoute());
   const hydratedRef = useRef(false);
   const lastAppliedCoopActionId = useRef(0);
+
+  useEffect(() => {
+    const syncRoute = () => setIsAdminPage(checkIsAdminRoute());
+    window.addEventListener('hashchange', syncRoute);
+    window.addEventListener('popstate', syncRoute);
+    return () => {
+      window.removeEventListener('hashchange', syncRoute);
+      window.removeEventListener('popstate', syncRoute);
+    };
+  }, []);
+
+  const openSuperadminPage = useCallback(() => {
+    window.location.hash = 'superadmin';
+    setIsAdminPage(true);
+  }, []);
+
+  const closeSuperadminPage = useCallback(() => {
+    if (window.location.search || window.location.hash) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+    setIsAdminPage(false);
+    // Ensure game snapshot is hydrated if user logged in from Superadmin page
+    void apiMe().then((me) => {
+      if (me.ok && me.user) {
+        setUser(me.user);
+        if (me.save) {
+          useGameStore.getState().loadSnapshot(me.save, true);
+        }
+      }
+    });
+  }, []);
 
   const performSave = useCallback(
     async (silent = false) => {
@@ -86,9 +128,9 @@ export const App: React.FC = () => {
     })();
   }, []);
 
-  // Real-time simulation loop (ONLY runs after player logs in!)
+  // Real-time simulation loop (ONLY runs after player logs in & outside Superadmin page!)
   useEffect(() => {
-    if (!user) return;
+    if (!user || isAdminPage) return;
     let last = performance.now();
     const timer = window.setInterval(() => {
       const now = performance.now();
@@ -97,11 +139,11 @@ export const App: React.FC = () => {
       useGameStore.getState().tick(dt);
     }, 80);
     return () => window.clearInterval(timer);
-  }, [user]);
+  }, [user, isAdminPage]);
 
   // Co-op Online polling every 4 seconds (100% cPanel PHP + MySQL friendly!)
   useEffect(() => {
-    if (!user || !serverOnline) return;
+    if (!user || !serverOnline || isAdminPage) return;
     let active = true;
     const poll = async () => {
       const res = await apiCoopPoll();
@@ -148,11 +190,11 @@ export const App: React.FC = () => {
       active = false;
       window.clearInterval(timer);
     };
-  }, [serverOnline, user]);
+  }, [serverOnline, user, isAdminPage]);
 
   // Auto-save every 20 seconds + beforeunload local snapshot (only when logged in!)
   useEffect(() => {
-    if (!user) return;
+    if (!user || isAdminPage) return;
     const interval = window.setInterval(() => {
       const store = useGameStore.getState();
       if (store.visiting) return;
@@ -174,11 +216,11 @@ export const App: React.FC = () => {
       window.clearInterval(interval);
       window.removeEventListener('beforeunload', onUnload);
     };
-  }, [performSave, user]);
+  }, [performSave, user, isAdminPage]);
 
   // Keyboard shortcuts (Cities: Skylines style: Space, 1, 2, 3, V — active only when logged in!)
   useEffect(() => {
-    if (!user) return;
+    if (!user || isAdminPage) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (
         e.target instanceof HTMLInputElement ||
@@ -218,7 +260,18 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [user]);
+  }, [user, isAdminPage]);
+
+  if (isAdminPage) {
+    return (
+      <SuperadminPage
+        user={user}
+        authChecked={authChecked}
+        onAuthChange={setUser}
+        onBackToGame={closeSuperadminPage}
+      />
+    );
+  }
 
   return (
     <div className="fixed inset-0 w-full h-full overflow-hidden bg-[#1b2419] text-stone-100">
@@ -241,6 +294,7 @@ export const App: React.FC = () => {
             serverOnline={serverOnline}
             saving={saving}
             onManualSave={() => void performSave(false)}
+            onOpenSuperadmin={user.isSuperadmin ? openSuperadminPage : undefined}
           />
           <QuestTracker />
           <VisitBanner />

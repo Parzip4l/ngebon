@@ -83,3 +83,13 @@ CREATE TABLE IF NOT EXISTS friend_helps (
   INDEX idx_friend_helps_target (target_user_id, applied),
   CONSTRAINT fk_friend_helps_target FOREIGN KEY (target_user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Tabel Kehadiran Real-time Pemain (untuk Superadmin Monitoring)
+CREATE TABLE IF NOT EXISTS user_presence (
+  user_id INT UNSIGNED NOT NULL PRIMARY KEY,
+  last_seen_at INT UNSIGNED NOT NULL DEFAULT 0,
+  last_action VARCHAR(32) NOT NULL DEFAULT 'active',
+  user_agent VARCHAR(180) NOT NULL DEFAULT '',
+  INDEX idx_user_presence_seen (last_seen_at),
+  CONSTRAINT fk_user_presence_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

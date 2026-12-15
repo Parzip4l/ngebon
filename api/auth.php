@@ -56,6 +56,7 @@ if ($action === 'register' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         'INSERT INTO sessions (token, user_id, expires_at) VALUES (:t, :uid, :exp)'
     );
     $sess->execute([':t' => $token, ':uid' => $userId, ':exp' => $expiresAt]);
+    touch_user_presence($pdo, $userId, 'auth:register');
 
     json_response([
         'ok' => true,
@@ -64,6 +65,7 @@ if ($action === 'register' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             'id' => $userId,
             'username' => $username,
             'farmName' => $farmName,
+            'isSuperadmin' => is_superadmin_username($username),
         ],
         'save' => null,
     ], 201);
@@ -91,16 +93,19 @@ if ($action === 'login' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         'INSERT INTO sessions (token, user_id, expires_at) VALUES (:t, :uid, :exp)'
     );
     $sess->execute([':t' => $token, ':uid' => $userId, ':exp' => $expiresAt]);
+    touch_user_presence($pdo, $userId, 'auth:login');
 
     $save = load_user_save($pdo, $userId);
+    $uname = (string)$row['username'];
 
     json_response([
         'ok' => true,
         'token' => $token,
         'user' => [
             'id' => $userId,
-            'username' => (string)$row['username'],
+            'username' => $uname,
             'farmName' => (string)$row['farm_name'],
+            'isSuperadmin' => is_superadmin_username($uname),
         ],
         'save' => $save,
     ]);
@@ -115,6 +120,7 @@ if ($action === 'me' && $_SERVER['REQUEST_METHOD'] === 'GET') {
             'id' => $user['id'],
             'username' => $user['username'],
             'farmName' => $user['farmName'],
+            'isSuperadmin' => (bool)$user['isSuperadmin'],
         ],
         'save' => $save,
     ]);

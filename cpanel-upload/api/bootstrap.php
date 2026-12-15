@@ -166,6 +166,13 @@ function init_sqlite_schema(PDO $pdo): void {
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (target_user_id) REFERENCES users(id) ON DELETE CASCADE
         );
+        CREATE TABLE IF NOT EXISTS user_presence (
+            user_id INTEGER PRIMARY KEY,
+            last_seen_at INTEGER NOT NULL DEFAULT 0,
+            last_action TEXT NOT NULL DEFAULT 'active',
+            user_agent TEXT NOT NULL DEFAULT '',
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
     ");
     // Safe migration for existing SQLite databases missing recovery_hash
     $cols = $pdo->query("PRAGMA table_info(users)")->fetchAll();
@@ -178,6 +185,88 @@ function init_sqlite_schema(PDO $pdo): void {
     }
     if (!$hasRec) {
         $pdo->exec("ALTER TABLE users ADD COLUMN recovery_hash TEXT NULL");
+    }
+}
+
+function is_superadmin_username(string $username): bool {
+    global $CONFIG;
+    $list = $CONFIG['superadmin_usernames'] ?? ['sobirin'];
+    if (!is_array($list) || count($list) === 0) {
+        $list = ['sobirin'];
+    }
+    $needle = strtolower(trim($username));
+    if ($needle === '') {
+        return false;
+    }
+    foreach ($list as $allowed) {
+        if (strtolower(trim((string)$allowed)) === $needle) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function ensure_presence_table(PDO $pdo): bool {
+    global $CONFIG;
+    static $ready = null;
+    if ($ready !== null) {
+        return $ready;
+    }
+    $driver = $CONFIG['driver'] ?? 'mysql';
+    if ($driver === 'sqlite') {
+        $ready = true;
+        return true;
+    }
+    try {
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS user_presence (
+                user_id INT UNSIGNED NOT NULL PRIMARY KEY,
+                last_seen_at INT UNSIGNED NOT NULL DEFAULT 0,
+                last_action VARCHAR(32) NOT NULL DEFAULT 'active',
+                user_agent VARCHAR(180) NOT NULL DEFAULT '',
+                INDEX idx_user_presence_seen (last_seen_at),
+                CONSTRAINT fk_user_presence_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+        $ready = true;
+    } catch (Throwable $e) {
+        $ready = false;
+    }
+    return $ready;
+}
+
+function touch_user_presence(PDO $pdo, int $userId, string $action = 'active'): void {
+    global $CONFIG;
+    if ($userId <= 0 || !ensure_presence_table($pdo)) {
+        return;
+    }
+    $driver = $CONFIG['driver'] ?? 'mysql';
+    $now = time();
+    $act = substr(preg_replace('/[^a-zA-Z0-9_:-]/', '', $action) ?: 'active', 0, 32);
+    $ua = substr(trim((string)($_SERVER['HTTP_USER_AGENT'] ?? '')), 0, 180);
+    try {
+        if ($driver === 'sqlite') {
+            $st = $pdo->prepare(
+                'INSERT INTO user_presence (user_id, last_seen_at, last_action, user_agent)
+                 VALUES (:uid, :ts, :act, :ua)
+                 ON CONFLICT(user_id) DO UPDATE SET
+                   last_seen_at = excluded.last_seen_at,
+                   last_action = excluded.last_action,
+                   user_agent = CASE WHEN excluded.user_agent != "" THEN excluded.user_agent ELSE user_presence.user_agent END'
+            );
+        } else {
+            $st = $pdo->prepare(
+                'INSERT INTO user_presence (user_id, last_seen_at, last_action, user_agent)
+                 VALUES (:uid, :ts, :act, :ua)
+                 ON DUPLICATE KEY UPDATE
+                   last_seen_at = VALUES(last_seen_at),
+                   last_action = VALUES(last_action),
+                   user_agent = IF(VALUES(user_agent) != "", VALUES(user_agent), user_agent)'
+            );
+        }
+        $st->execute([':uid' => $userId, ':ts' => $now, ':act' => $act, ':ua' => $ua]);
+    } catch (Throwable $e) {
+        // Presence tracking must never interrupt gameplay APIs
     }
 }
 
@@ -203,10 +292,18 @@ function require_auth_user(PDO $pdo): array {
         $del->execute([':token' => $token]);
         json_response(['ok' => false, 'error' => 'Sesi login telah berakhir.'], 401);
     }
+    $uid = (int)$row['id'];
+    $uname = (string)$row['username'];
+    $script = basename((string)($_SERVER['SCRIPT_NAME'] ?? 'api'), '.php');
+    $subAct = (string)($_GET['action'] ?? '');
+    $presenceLabel = $subAct !== '' ? "{$script}:{$subAct}" : $script;
+    touch_user_presence($pdo, $uid, $presenceLabel);
+
     return [
-        'id' => (int)$row['id'],
-        'username' => (string)$row['username'],
+        'id' => $uid,
+        'username' => $uname,
         'farmName' => (string)$row['farm_name'],
+        'isSuperadmin' => is_superadmin_username($uname),
         'token' => $token,
     ];
 }

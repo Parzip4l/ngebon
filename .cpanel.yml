@@ -16,6 +16,7 @@ deployment:
     - /bin/cp -R cpanel-upload/assets $DEPLOYPATH/
     # Salin seluruh file PHP backend TANPA menimpa api/config.php yang sudah diisi kredensial DB di server!
     - /bin/cp cpanel-upload/api/.htaccess $DEPLOYPATH/api/
+    - /bin/cp cpanel-upload/api/admin.php $DEPLOYPATH/api/
     - /bin/cp cpanel-upload/api/auth.php $DEPLOYPATH/api/
     - /bin/cp cpanel-upload/api/bootstrap.php $DEPLOYPATH/api/
     - /bin/cp cpanel-upload/api/config.example.php $DEPLOYPATH/api/

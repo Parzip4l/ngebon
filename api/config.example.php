@@ -25,4 +25,7 @@ return [
 
     // Lama sesi login (hari)
     'session_days' => 30,
+
+    // Daftar username Superadmin untuk halaman monitoring
+    'superadmin_usernames' => ['sobirin'],
 ];

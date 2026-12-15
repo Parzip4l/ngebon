@@ -698,4 +698,5 @@ export interface AuthUser {
   id: number;
   username: string;
   farmName: string;
+  isSuperadmin?: boolean;
 }

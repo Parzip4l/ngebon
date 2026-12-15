@@ -41,6 +41,7 @@ return [
     'db_pass' => 'GANTI_PASSWORD_DATABASE_CPANEL',
     'sqlite_path' => __DIR__ . '/data/ngebon.sqlite',
     'session_days' => 30,
+    'superadmin_usernames' => ['sobirin'],
 ];
 `;
 fs.writeFileSync(path.join(outDir, 'api', 'config.php'), cpanelConfig, 'utf8');

@@ -14,6 +14,7 @@ import {
   Play,
   Save,
   Settings,
+  ShieldCheck,
   Sparkles,
   Tag,
   User,
@@ -40,6 +41,7 @@ interface TopHudProps {
   serverOnline: boolean;
   saving: boolean;
   onManualSave: () => void;
+  onOpenSuperadmin?: () => void;
 }
 
 export const TopHud: React.FC<TopHudProps> = ({
@@ -47,6 +49,7 @@ export const TopHud: React.FC<TopHudProps> = ({
   serverOnline,
   saving,
   onManualSave,
+  onOpenSuperadmin,
 }) => {
   const farmName = useGameStore((s) => s.farmName);
   const coins = useGameStore((s) => s.coins);
@@ -624,6 +627,18 @@ export const TopHud: React.FC<TopHudProps> = ({
             </div>
           )}
         </div>
+
+        {user?.isSuperadmin && onOpenSuperadmin && (
+          <button
+            type="button"
+            onClick={onOpenSuperadmin}
+            title="Buka Halaman Superadmin Monitoring"
+            className="flex items-center gap-1.5 bg-emerald-950/90 hover:bg-emerald-900 backdrop-blur-md border border-emerald-400/40 rounded-xl px-2.5 py-2 [@media(max-height:520px)]:px-2 [@media(max-height:520px)]:py-1.5 text-xs [@media(max-height:520px)]:text-[10px] font-extrabold text-emerald-200 shadow-xl transition-all"
+          >
+            <ShieldCheck className="w-4 h-4 [@media(max-height:520px)]:w-3.5 [@media(max-height:520px)]:h-3.5 text-emerald-400" />
+            <span className="hidden sm:inline [@media(max-height:520px)]:hidden">Monitor</span>
+          </button>
+        )}
 
         <button
           type="button"

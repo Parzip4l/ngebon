@@ -10,6 +10,7 @@ return [
     'db_name' => getenv('NGEBON_DB_NAME') ?: 'cpaneluser_ngebon',
     'db_user' => getenv('NGEBON_DB_USER') ?: 'cpaneluser_dbuser',
     'db_pass' => getenv('NGEBON_DB_PASS') ?: '',
-    'sqlite_path' => __DIR__ . '/data/ngebon.sqlite',
+    'sqlite_path' => getenv('NGEBON_SQLITE_PATH') ?: (__DIR__ . '/data/ngebon.sqlite'),
     'session_days' => 30,
+    'superadmin_usernames' => ['sobirin'],
 ];
