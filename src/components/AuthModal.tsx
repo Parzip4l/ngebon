@@ -137,7 +137,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 ${
+      className={`fixed inset-0 z-[70] flex items-center justify-center p-2.5 sm:p-4 ${
         isMandatoryGate
           ? 'bg-stone-950/75 backdrop-blur-md'
           : 'bg-black/60 backdrop-blur-sm'

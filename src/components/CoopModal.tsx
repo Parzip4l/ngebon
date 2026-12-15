@@ -264,16 +264,16 @@ export const CoopModal: React.FC<CoopModalProps> = ({ user, serverOnline }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3">
-      <div className="w-full max-w-xl max-h-[84vh] flex flex-col bg-stone-950/95 border border-white/15 rounded-2xl shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10">
-          <div className="flex items-center gap-2">
-            <Users className="w-5 h-5 text-sky-400" />
-            <div>
-              <h2 className="text-base font-extrabold text-stone-100">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-2 sm:p-3">
+      <div className="w-full max-w-xl max-h-[94dvh] flex flex-col bg-stone-950/95 border border-white/15 rounded-2xl shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between px-4 py-2.5 sm:px-5 sm:py-3.5 border-b border-white/10 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Users className="w-4 h-4 sm:w-5 sm:h-5 text-sky-400 shrink-0" />
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-extrabold text-stone-100 truncate">
                 Teman, Kunjungan Kebun & Gotong Royong
               </h2>
-              <p className="text-[11px] text-stone-400">
+              <p className="text-[10px] sm:text-[11px] text-stone-400 truncate">
                 Tambah teman, pantau progress mereka, berkunjung ke kebun 3D teman & bantu merawat!
               </p>
             </div>
@@ -281,13 +281,13 @@ export const CoopModal: React.FC<CoopModalProps> = ({ user, serverOnline }) => {
           <button
             type="button"
             onClick={() => setActivePanel(null)}
-            className="p-1.5 rounded-xl hover:bg-white/10 text-stone-400"
+            className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-stone-200 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 overflow-y-auto space-y-4 flex-1">
+        <div className="p-3.5 sm:p-5 overflow-y-auto space-y-3 sm:space-y-4 flex-1 min-h-0">
           {!serverOnline || !user ? (
             <div className="text-center py-6 space-y-3">
               <div className="text-4xl">🤝🌐</div>

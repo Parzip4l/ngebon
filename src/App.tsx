@@ -275,12 +275,12 @@ export const App: React.FC = () => {
         onManualSave={() => void performSave(false)}
       />
 
-      {/* Toast notifications */}
-      <div className="pointer-events-none fixed bottom-20 [@media(max-height:520px)]:bottom-14 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-1.5 w-[90vw] max-w-md">
-        {toasts.map((t) => (
+      {/* Toast notifications (always below modals so they never cover modal text!) */}
+      <div className="pointer-events-none fixed bottom-20 [@media(max-height:520px)]:bottom-14 left-1/2 -translate-x-1/2 z-[45] flex flex-col items-center gap-1 w-[86vw] max-w-sm">
+        {toasts.slice(-2).map((t) => (
           <div
             key={t.id}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold shadow-xl border backdrop-blur-md ${
+            className={`px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold shadow-xl border backdrop-blur-md ${
               t.tone === 'success'
                 ? 'bg-emerald-950/90 border-emerald-400/50 text-emerald-100'
                 : t.tone === 'warn'

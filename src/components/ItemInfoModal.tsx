@@ -125,23 +125,23 @@ export const ItemInfoModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-[75] flex items-center justify-center bg-black/70 backdrop-blur-sm p-2 sm:p-4"
       onClick={() => setInspectedItem(null)}
     >
       <div
-        className="w-full max-w-md rounded-3xl bg-stone-950/98 border border-white/15 shadow-2xl overflow-hidden"
+        className="w-full max-w-md [@media(max-height:520px)]:max-w-lg max-h-[94dvh] flex flex-col rounded-2xl sm:rounded-3xl bg-stone-950/98 border border-white/15 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div
-          className="relative px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3"
+          className="relative shrink-0 px-4 py-2.5 sm:px-5 sm:py-4 border-b border-white/10 flex items-center justify-between gap-3"
           style={{
             background: `linear-gradient(135deg, ${item.color}33 0%, rgba(28,25,23,0.95) 100%)`,
           }}
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div
-              className="w-13 h-13 w-12 h-12 rounded-2xl flex items-center justify-center text-3xl shrink-0 border border-white/20 shadow-lg"
+              className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center text-2xl sm:text-3xl shrink-0 border border-white/20 shadow-lg"
               style={{ backgroundColor: `${item.color}33` }}
             >
               {item.emoji}
@@ -157,7 +157,7 @@ export const ItemInfoModal: React.FC = () => {
                   </span>
                 )}
               </div>
-              <h3 className="text-base font-black text-stone-100 truncate mt-0.5">
+              <h3 className="text-sm sm:text-base font-black text-stone-100 truncate mt-0.5">
                 {item.name}
               </h3>
             </div>
@@ -165,14 +165,14 @@ export const ItemInfoModal: React.FC = () => {
           <button
             type="button"
             onClick={() => setInspectedItem(null)}
-            className="p-1.5 rounded-xl hover:bg-white/10 text-stone-400"
+            className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-stone-200 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="p-5 space-y-3.5 max-h-[65vh] overflow-y-auto">
+        <div className="p-3.5 sm:p-5 space-y-3 flex-1 min-h-0 overflow-y-auto">
           <div className="p-3 rounded-xl bg-white/5 border border-white/10 text-xs text-stone-200 leading-relaxed flex gap-2">
             <Info className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
             <span>{item.description}</span>

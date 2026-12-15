@@ -125,7 +125,7 @@ export const InspectorDrawer: React.FC = () => {
   if (!selected) return null;
 
   return (
-    <aside className="fixed right-3 [@media(max-height:520px)]:right-2 top-28 xl:top-20 [@media(max-height:520px)]:top-14 bottom-24 [@media(max-height:520px)]:bottom-14 w-[310px] sm:w-[340px] [@media(max-height:520px)]:w-[285px] z-30 flex flex-col bg-stone-950/92 backdrop-blur-xl border border-white/15 rounded-2xl shadow-2xl overflow-hidden">
+    <aside className="fixed right-3 top-28 xl:top-20 bottom-24 w-[310px] sm:w-[340px] [@media(max-height:520px)]:right-1.5 [@media(max-height:520px)]:top-1.5 [@media(max-height:520px)]:bottom-1.5 [@media(max-height:520px)]:w-[320px] [@media(max-height:520px)]:max-w-[84vw] z-30 [@media(max-height:520px)]:z-40 flex flex-col bg-stone-950/95 backdrop-blur-xl border border-white/15 rounded-2xl shadow-2xl overflow-hidden">
       {/* PLOT INSPECTOR */}
       {selected.kind === 'plot' && (() => {
         const plot = plots.find((p) => p.id === selected.id);
@@ -1479,20 +1479,20 @@ export const InspectorDrawer: React.FC = () => {
         return (
           <>
             <div
-              className="flex items-center justify-between px-4 py-3.5 border-b border-white/10"
+              className="flex items-center justify-between px-4 py-3.5 [@media(max-height:520px)]:px-3 [@media(max-height:520px)]:py-2 border-b border-white/10 shrink-0"
               style={{
                 background: `linear-gradient(135deg, ${npc.accentHex}33 0%, rgba(28,25,23,0.92) 100%)`,
               }}
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <div
-                  className="w-10 h-10 rounded-xl flex items-center justify-center text-xl shrink-0 border border-white/20 shadow"
+                  className="w-10 h-10 [@media(max-height:520px)]:w-8 [@media(max-height:520px)]:h-8 rounded-xl flex items-center justify-center text-xl [@media(max-height:520px)]:text-base shrink-0 border border-white/20 shadow"
                   style={{ backgroundColor: `${npc.accentHex}44` }}
                 >
                   {npc.emoji}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-sm font-extrabold text-stone-100 truncate">
+                  <div className="text-sm [@media(max-height:520px)]:text-xs font-extrabold text-stone-100 truncate">
                     {npc.name}
                   </div>
                   <div className="text-[10px] font-bold text-amber-300 truncate">
@@ -1503,13 +1503,13 @@ export const InspectorDrawer: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSelected(null)}
-                className="p-1.5 rounded-lg hover:bg-white/10 text-stone-400"
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-stone-200 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-4 overflow-y-auto space-y-3 flex-1">
+            <div className="p-4 [@media(max-height:520px)]:p-3 overflow-y-auto space-y-3 [@media(max-height:520px)]:space-y-2 flex-1 min-h-0">
               {/* Dialog Kutipan Nusantara */}
               <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/25 relative">
                 <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300 mb-1">
