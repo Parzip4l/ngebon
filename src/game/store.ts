@@ -2589,11 +2589,105 @@ export const useGameStore = create<GameStore>((set, get) => ({
       ...DEFAULT_UNREST,
       ...(state.unrest ?? {}),
     };
+    let nextAutomation: AutomationConfig = {
+      ...DEFAULT_AUTOMATION_CONFIG,
+      ...(state.automation ?? {}),
+      signedContracts: [...(state.automation?.signedContracts ?? [])],
+      contractProgress: { ...(state.automation?.contractProgress ?? {}) },
+    };
+    let automationChanged = false;
     let nextPalmEstate = palmEstate;
     let nextPlacedAfterRiot = nextPlacedBuildings;
     let nextStaffAfterRiot = nextStaff;
     let riotForcedSpeed: SimSpeed | null = null;
     const unrestToasts: { text: string; tone: 'warn' | 'info' | 'success' }[] = [];
+
+    // === EVALUASI SLA TARGET KONTRAK PERUSAHAAN (SETIAP 7 HARI: BONUS PRESTASI vs DENDA WANPRESTASI!) ===
+    if (dayChanged && !state.visiting && nextAutomation.signedContracts.length > 0) {
+      const survivingContracts: CorporateContractId[] = [];
+      const nextProgMap = { ...(nextAutomation.contractProgress ?? {}) };
+      for (const cid of nextAutomation.signedContracts) {
+        const cDef = CORPORATE_CONTRACTS[cid];
+        if (!cDef) continue;
+        const curProg = nextProgMap[cid] ?? {
+          deliveredQty: 0,
+          dueDay: day + cDef.cycleDays,
+          missedStreak: 0,
+          fulfilledCount: 0,
+          penaltyPaidTotal: 0,
+        };
+        if (day >= curProg.dueDay) {
+          automationChanged = true;
+          if (curProg.deliveredQty >= cDef.cycleTargetQty) {
+            // SLA Target Met -> Bonus Prestasi!
+            nextCoins += cDef.slaBonus;
+            nextFinance = mergeFinance(nextFinance, { orderRev: cDef.slaBonus });
+            nextAutomation.contractRevenueTotal =
+              (nextAutomation.contractRevenueTotal ?? 0) + cDef.slaBonus;
+            nextProgMap[cid] = {
+              deliveredQty: 0,
+              dueDay: day + cDef.cycleDays,
+              missedStreak: 0,
+              fulfilledCount: curProg.fulfilledCount + 1,
+              penaltyPaidTotal: curProg.penaltyPaidTotal,
+            };
+            survivingContracts.push(cid);
+            payrollToasts.push({
+              text: `🏆 Target Kontrak ${cDef.companyName} terpenuhi (${curProg.deliveredQty}/${cDef.cycleTargetQty})! Bonus SLA +${formatRupiah(cDef.slaBonus)}!`,
+              tone: 'success',
+            });
+            soundEngine.playSfx('coin');
+          } else {
+            // SLA Missed -> Denda Wanprestasi! (2x berturut-turut = Kontrak diputus sepihak!)
+            const actualPenalty = Math.min(nextCoins, cDef.penaltyFee);
+            nextCoins = Math.max(0, nextCoins - cDef.penaltyFee);
+            nextFinance = mergeFinance(nextFinance, { buildExp: actualPenalty });
+            nextAutomation.contractPenaltyTotal =
+              (nextAutomation.contractPenaltyTotal ?? 0) + cDef.penaltyFee;
+            const nextStreak = curProg.missedStreak + 1;
+            if (nextUnrest.phase === 'calm') {
+              nextUnrest = {
+                ...nextUnrest,
+                level: Math.min(100, nextUnrest.level + 5),
+              };
+            }
+            soundEngine.playSfx('error');
+            if (nextStreak >= 2) {
+              delete nextProgMap[cid];
+              payrollToasts.push({
+                text: `🚨 WANPRESTASI 2×! ${cDef.companyName} memutus kontrak sepihak & menagih denda -${formatRupiah(cDef.penaltyFee)}!`,
+                tone: 'warn',
+              });
+            } else {
+              nextProgMap[cid] = {
+                deliveredQty: 0,
+                dueDay: day + cDef.cycleDays,
+                missedStreak: nextStreak,
+                fulfilledCount: curProg.fulfilledCount,
+                penaltyPaidTotal: curProg.penaltyPaidTotal + cDef.penaltyFee,
+              };
+              survivingContracts.push(cid);
+              payrollToasts.push({
+                text: `⚠️ DENDA KONTRAK (SP1)! Target ${cDef.companyName} gagal (${curProg.deliveredQty}/${cDef.cycleTargetQty}) — Denda -${formatRupiah(cDef.penaltyFee)}!`,
+                tone: 'warn',
+              });
+            }
+          }
+        } else {
+          nextProgMap[cid] = curProg;
+          survivingContracts.push(cid);
+        }
+      }
+      if (automationChanged) {
+        nextAutomation = {
+          ...nextAutomation,
+          signedContracts: survivingContracts,
+          autoSellEnabled:
+            survivingContracts.length > 0 ? nextAutomation.autoSellEnabled : false,
+          contractProgress: nextProgMap,
+        };
+      }
+    }
 
     if (!state.visiting) {
       if (nextUnrest.phase === 'calm') {
@@ -2845,6 +2939,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       finance: nextFinance,
       lastPayrollMonthKey: nextPayrollMonthKey,
       unrest: nextUnrest,
+      ...(automationChanged ? { automation: nextAutomation, dirty: true } : {}),
       ...(riotForcedSpeed !== null ? { speed: riotForcedSpeed, dirty: true } : {}),
       ...(completedUpgradeMsgs.length > 0 ? { dirty: true } : {}),
       ...(nextCoins !== state.coins ? { coins: nextCoins } : {}),
@@ -4196,12 +4291,22 @@ export const useGameStore = create<GameStore>((set, get) => ({
         ...cur,
         autoSellEnabled: true,
         signedContracts: [...cur.signedContracts, contractId],
+        contractProgress: {
+          ...(cur.contractProgress ?? {}),
+          [contractId]: {
+            deliveredQty: 0,
+            dueDay: s.day + def.cycleDays,
+            missedStreak: 0,
+            fulfilledCount: 0,
+            penaltyPaidTotal: 0,
+          },
+        },
       },
       dirty: true,
     });
     soundEngine.playSfx('coin');
     s.pushToast(
-      `✍️ Kontrak ${def.companyName} resmi ditandatangani! Jual otomatis +${Math.round(def.priceBonus * 100)}% aktif!`,
+      `✍️ Kontrak ${def.companyName} diteken! Target ${def.cycleTargetQty} item/${def.cycleDays} hari (+${Math.round(def.priceBonus * 100)}% harga • Denda gagal ${formatRupiah(def.penaltyFee)}).`,
       'success'
     );
   },
@@ -4331,6 +4436,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     let totalEarn = 0;
     let totalQty = 0;
     const usedCompanies = new Set<string>();
+    const qtyByContract: Partial<Record<CorporateContractId, number>> = {};
 
     (Object.keys(inv) as ItemId[]).forEach((itemId) => {
       if (NON_AUTOSELL_ITEMS.has(itemId)) return;
@@ -4349,6 +4455,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const unitPrice = Math.round(s.getEffectiveSellPrice(itemId) * (1 + matched.priceBonus));
       totalEarn += unitPrice * sellQty;
       totalQty += sellQty;
+      qtyByContract[matched.id] = (qtyByContract[matched.id] ?? 0) + sellQty;
       usedCompanies.add(matched.companyName.split(' ').slice(0, 2).join(' '));
       inv = adjustInv(inv, itemId, -sellQty);
     });
@@ -4360,6 +4467,23 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return;
     }
 
+    const updatedProgress = { ...(cur.contractProgress ?? {}) };
+    (Object.keys(qtyByContract) as CorporateContractId[]).forEach((cid) => {
+      const def = CORPORATE_CONTRACTS[cid];
+      const addQ = qtyByContract[cid] ?? 0;
+      const prev = updatedProgress[cid] ?? {
+        deliveredQty: 0,
+        dueDay: s.day + def.cycleDays,
+        missedStreak: 0,
+        fulfilledCount: 0,
+        penaltyPaidTotal: 0,
+      };
+      updatedProgress[cid] = {
+        ...prev,
+        deliveredQty: prev.deliveredQty + addQ,
+      };
+    });
+
     set({
       coins: s.coins + totalEarn,
       inventory: inv,
@@ -4368,6 +4492,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       automation: {
         ...DEFAULT_AUTOMATION_CONFIG,
         ...cur,
+        contractProgress: updatedProgress,
         contractRevenueTotal: (cur.contractRevenueTotal ?? 0) + totalEarn,
         contractShipmentsCount: (cur.contractShipmentsCount ?? 0) + 1,
       },

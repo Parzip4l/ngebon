@@ -959,10 +959,15 @@ export const ManagementModal: React.FC = () => {
                             ))}
                           </div>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-[10px] text-emerald-300 font-bold">
-                            Total: {formatRupiah(autoCfg.contractRevenueTotal ?? 0)} ({autoCfg.contractShipmentsCount ?? 0}×)
+                            Omzet: {formatRupiah(autoCfg.contractRevenueTotal ?? 0)} ({autoCfg.contractShipmentsCount ?? 0}×)
                           </span>
+                          {(autoCfg.contractPenaltyTotal ?? 0) > 0 && (
+                            <span className="text-[10px] text-rose-300 font-bold">
+                              • Denda: -{formatRupiah(autoCfg.contractPenaltyTotal ?? 0)}
+                            </span>
+                          )}
                           <button
                             type="button"
                             disabled={!canAutoSell || autoCfg.signedContracts.length === 0}
@@ -974,19 +979,26 @@ export const ManagementModal: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* 5 Corporate Partner Cards */}
+                      {/* 5 Corporate Partner Cards (with 7-Day SLA Target, Bonus & Breach Penalty!) */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {CORPORATE_CONTRACT_ORDER.map((cid) => {
                           const cDef = CORPORATE_CONTRACTS[cid];
                           const signed = autoCfg.signedContracts.includes(cid);
                           const lvlOk = snap.level >= cDef.minLevel;
                           const canSign = lvlOk && hasLogistik && coins >= cDef.signFee;
+                          const prog = autoCfg.contractProgress?.[cid];
+                          const delivered = prog?.deliveredQty ?? 0;
+                          const daysLeft = prog ? Math.max(0, prog.dueDay - snap.day) : cDef.cycleDays;
+                          const targetMet = delivered >= cDef.cycleTargetQty;
+                          const pct = Math.min(100, Math.round((delivered / Math.max(1, cDef.cycleTargetQty)) * 100));
                           return (
                             <div
                               key={cid}
                               className={`p-3 rounded-xl border flex flex-col justify-between gap-2 ${
                                 signed
-                                  ? 'bg-emerald-950/45 border-emerald-400/50'
+                                  ? prog?.missedStreak
+                                    ? 'bg-rose-950/40 border-rose-400/55'
+                                    : 'bg-emerald-950/45 border-emerald-400/50'
                                   : 'bg-white/5 border-white/10'
                               }`}
                             >
@@ -1005,11 +1017,50 @@ export const ManagementModal: React.FC = () => {
                                 <p className="text-[11px] text-stone-300 leading-snug mt-1">
                                   {cDef.desc}
                                 </p>
+                                {/* SLA Terms Box: Target / Bonus / Penalty */}
+                                <div className="mt-2 grid grid-cols-3 gap-1 text-[10px] bg-black/30 rounded-lg p-1.5 border border-white/10">
+                                  <div>
+                                    <div className="text-stone-400">Target/{cDef.cycleDays}h</div>
+                                    <div className="font-extrabold text-stone-100">{cDef.cycleTargetQty} item</div>
+                                  </div>
+                                  <div>
+                                    <div className="text-stone-400">Bonus SLA</div>
+                                    <div className="font-extrabold text-emerald-300">+{formatRupiah(cDef.slaBonus)}</div>
+                                  </div>
+                                  <div>
+                                    <div className="text-stone-400">Denda Gagal</div>
+                                    <div className="font-extrabold text-rose-300">-{formatRupiah(cDef.penaltyFee)}</div>
+                                  </div>
+                                </div>
+
+                                {signed && (
+                                  <div className="mt-2 space-y-1">
+                                    <div className="flex items-center justify-between text-[10px] font-bold">
+                                      <span className={targetMet ? 'text-emerald-300' : 'text-amber-300'}>
+                                        {targetMet ? '✅ Target Tercapai:' : '📦 Terkirim:'} {delivered}/{cDef.cycleTargetQty}
+                                      </span>
+                                      <span className="text-stone-300">⏱ Sisa {daysLeft} hari</span>
+                                    </div>
+                                    <div className="h-1.5 rounded-full bg-stone-800 overflow-hidden">
+                                      <div
+                                        className={`h-full transition-all ${
+                                          targetMet ? 'bg-emerald-400' : daysLeft <= 2 ? 'bg-rose-400' : 'bg-amber-400'
+                                        }`}
+                                        style={{ width: `${pct}%` }}
+                                      />
+                                    </div>
+                                    {(prog?.missedStreak ?? 0) >= 1 && (
+                                      <div className="text-[10px] font-extrabold text-rose-300 bg-rose-500/20 border border-rose-400/40 rounded px-1.5 py-0.5 animate-pulse">
+                                        ⚠️ SP1! Gagal 1× lagi kontrak diputus sepihak + denda!
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
                               </div>
                               {signed ? (
                                 <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/10">
                                   <span className="text-[10px] font-extrabold text-emerald-300">
-                                    ✅ Kontrak TTD Aktif
+                                    ✅ Aktif {(prog?.fulfilledCount ?? 0) > 0 ? `• ${prog?.fulfilledCount}× Lulus` : ''}
                                   </span>
                                   <button
                                     type="button"

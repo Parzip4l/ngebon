@@ -675,8 +675,20 @@ export interface CorporateContractDef {
   minLevel: number;
   signFee: number;
   priceBonus: number; // e.g. 0.12 = +12% harga jual kontrak!
+  cycleDays: number; // Evaluasi target setiap N hari (7 hari)
+  cycleTargetQty: number; // Minimum jumlah barang terkirim per siklus
+  slaBonus: number; // Bonus prestasi jika target tercapai!
+  penaltyFee: number; // Denda wanprestasi jika gagal memenuhi target!
   accentHex: string;
   desc: string;
+}
+
+export interface ContractCycleProgress {
+  deliveredQty: number;
+  dueDay: number;
+  missedStreak: number; // 1 = SP1, 2 = Putus kontrak sepihak!
+  fulfilledCount: number;
+  penaltyPaidTotal: number;
 }
 
 export interface AutomationConfig {
@@ -688,7 +700,9 @@ export interface AutomationConfig {
   autoSellEnabled: boolean;
   autoSellKeepBuffer: number; // Sisakan cadangan stok di gudang (0, 5, 10, 20)
   signedContracts: CorporateContractId[];
+  contractProgress?: Partial<Record<CorporateContractId, ContractCycleProgress>>;
   contractRevenueTotal: number;
+  contractPenaltyTotal?: number;
   contractShipmentsCount: number;
 }
 
