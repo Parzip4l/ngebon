@@ -14,6 +14,7 @@ import {
 interface AuthModalProps {
   user: AuthUser | null;
   serverOnline: boolean;
+  forceLogin?: boolean;
   onAuthSuccess: (user: AuthUser, hasCloudSave: boolean) => void;
   onLogoutSuccess: () => void;
   onManualSave: () => void;
@@ -22,6 +23,7 @@ interface AuthModalProps {
 export const AuthModal: React.FC<AuthModalProps> = ({
   user,
   serverOnline,
+  forceLogin = false,
   onAuthSuccess,
   onLogoutSuccess,
   onManualSave,
@@ -29,7 +31,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const activePanel = useGameStore((s) => s.activePanel);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const loadSnapshot = useGameStore((s) => s.loadSnapshot);
-  const setFarmName = useGameStore((s) => s.setFarmName);
+  const resetFarm = useGameStore((s) => s.resetFarm);
   const stats = useGameStore((s) => s.stats);
   const pushToast = useGameStore((s) => s.pushToast);
 
@@ -43,7 +45,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
-  if (activePanel !== 'account') return null;
+  const isMandatoryGate = Boolean(forceLogin && !user);
+  if (!isMandatoryGate && activePanel !== 'account') return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,7 +89,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       if (res.save) {
         loadSnapshot(res.save, true);
       } else {
-        setFarmName(res.user.farmName);
+        resetFarm(res.user.farmName);
       }
       onAuthSuccess(res.user, Boolean(res.save));
       pushToast(
@@ -127,25 +130,44 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3">
-      <div className="w-full max-w-md bg-stone-950/95 border border-white/15 rounded-2xl shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10">
-          <h2 className="text-base font-extrabold text-stone-100">
-            {user ? `Profil Petani: ${user.username}` : 'Akun & Simpan Progres'}
-          </h2>
-          <button
-            type="button"
-            onClick={() => setActivePanel(null)}
-            className="p-1.5 rounded-xl hover:bg-white/10 text-stone-400"
-          >
-            <X className="w-4 h-4" />
-          </button>
+    <div
+      className={`fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 ${
+        isMandatoryGate
+          ? 'bg-stone-950/75 backdrop-blur-md'
+          : 'bg-black/60 backdrop-blur-sm'
+      }`}
+    >
+      <div className="w-full max-w-md max-h-[92dvh] flex flex-col bg-stone-950/95 border border-white/15 rounded-2xl shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between px-4 py-3 sm:px-5 sm:py-3.5 border-b border-white/10 shrink-0">
+          <div>
+            <h2 className="text-sm sm:text-base font-extrabold text-stone-100">
+              {user
+                ? `Profil Petani: ${user.username}`
+                : isMandatoryGate
+                  ? '🌴 Selamat Datang di Ngebon'
+                  : 'Akun & Simpan Progres'}
+            </h2>
+            {isMandatoryGate && (
+              <p className="text-[11px] text-amber-300 font-semibold mt-0.5">
+                Silakan masuk atau daftar akun untuk mulai bermain!
+              </p>
+            )}
+          </div>
+          {!isMandatoryGate && (
+            <button
+              type="button"
+              onClick={() => setActivePanel(null)}
+              className="p-1.5 rounded-xl hover:bg-white/10 text-stone-400"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
-        <div className="p-5 space-y-4">
+        <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto flex-1">
           {!serverOnline && (
-            <div className="px-3 py-2 rounded-xl text-xs bg-amber-950/60 border border-amber-500/30 text-amber-200">
-              Sedang dalam mode offline — progres tetap disimpan otomatis di perangkat ini.
+            <div className="px-3 py-2 rounded-xl text-xs bg-rose-950/70 border border-rose-500/40 text-rose-200">
+              Server akun sedang tidak terjangkau — pastikan koneksi internet & konfigurasi database aktif untuk login.
             </div>
           )}
 

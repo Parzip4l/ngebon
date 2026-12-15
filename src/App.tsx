@@ -19,7 +19,6 @@ import {
   apiHealthCheck,
   apiMe,
   apiSaveGame,
-  loadLocalBackup,
   saveLocalBackup,
 } from './services/api';
 import { apiCoopPoll } from './services/coopApi';
@@ -31,6 +30,7 @@ export const App: React.FC = () => {
   const pushToast = useGameStore((s) => s.pushToast);
 
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [serverOnline, setServerOnline] = useState(false);
   const [saving, setSaving] = useState(false);
   const hydratedRef = useRef(false);
@@ -65,29 +65,30 @@ export const App: React.FC = () => {
     hydratedRef.current = true;
 
     (async () => {
-      const online = await apiHealthCheck();
-      setServerOnline(online);
-      if (online) {
-        const me = await apiMe();
-        if (me.ok && me.user) {
-          setUser(me.user);
-          if (me.save) {
-            useGameStore.getState().loadSnapshot(me.save, true);
+      try {
+        const online = await apiHealthCheck();
+        setServerOnline(online);
+        if (online) {
+          const me = await apiMe();
+          if (me.ok && me.user) {
+            setUser(me.user);
+            if (me.save) {
+              useGameStore.getState().loadSnapshot(me.save, true);
+              return;
+            }
+            useGameStore.getState().setFarmName(me.user.farmName);
             return;
           }
-          useGameStore.getState().setFarmName(me.user.farmName);
-          return;
         }
-      }
-      const local = loadLocalBackup();
-      if (local) {
-        useGameStore.getState().loadSnapshot(local, true);
+      } finally {
+        setAuthChecked(true);
       }
     })();
   }, []);
 
-  // Real-time simulation loop (supports Cities: Skylines speed + tab resume)
+  // Real-time simulation loop (ONLY runs after player logs in!)
   useEffect(() => {
+    if (!user) return;
     let last = performance.now();
     const timer = window.setInterval(() => {
       const now = performance.now();
@@ -96,7 +97,7 @@ export const App: React.FC = () => {
       useGameStore.getState().tick(dt);
     }, 80);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [user]);
 
   // Co-op Online polling every 4 seconds (100% cPanel PHP + MySQL friendly!)
   useEffect(() => {
@@ -149,14 +150,15 @@ export const App: React.FC = () => {
     };
   }, [serverOnline, user]);
 
-  // Auto-save every 20 seconds + beforeunload local snapshot
+  // Auto-save every 20 seconds + beforeunload local snapshot (only when logged in!)
   useEffect(() => {
+    if (!user) return;
     const interval = window.setInterval(() => {
       const store = useGameStore.getState();
       if (store.visiting) return;
       const snap = store.exportSnapshot();
       saveLocalBackup(snap);
-      if (user && store.dirty) {
+      if (store.dirty) {
         void performSave(true);
       }
     }, 20000);
@@ -174,8 +176,9 @@ export const App: React.FC = () => {
     };
   }, [performSave, user]);
 
-  // Keyboard shortcuts (Cities: Skylines style: Space, 1, 2, 3, V)
+  // Keyboard shortcuts (Cities: Skylines style: Space, 1, 2, 3, V — active only when logged in!)
   useEffect(() => {
+    if (!user) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (
         e.target instanceof HTMLInputElement ||
@@ -215,34 +218,46 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [user]);
 
   return (
     <div className="relative w-screen h-dvh overflow-hidden bg-[#1b2419] text-stone-100">
       <LandscapeGuard />
-      <TopHud
-        user={user}
-        serverOnline={serverOnline}
-        saving={saving}
-        onManualSave={() => void performSave(false)}
-      />
 
-      <main className="w-full h-full">
+      <main className={`w-full h-full ${!user ? 'pointer-events-none select-none' : ''}`}>
         {viewMode === '3d' ? <Scene3D /> : <Scene2D />}
       </main>
 
-      <QuestTracker />
-      <VisitBanner />
-      <LayoutToolbar />
-      <InspectorDrawer />
-      <BottomDock />
-      <ManagementModal />
-      <CelebrationModals />
-      <ItemInfoModal />
-      <CoopModal user={user} serverOnline={serverOnline} />
+      {!authChecked ? (
+        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-stone-950/85 backdrop-blur-md text-center p-4">
+          <div className="text-4xl mb-2 animate-bounce">🌴</div>
+          <div className="text-sm font-extrabold text-amber-300">Memuat Kebun Nusantara...</div>
+          <div className="text-[11px] text-stone-400 mt-1">Memeriksa sesi akun kamu</div>
+        </div>
+      ) : user ? (
+        <>
+          <TopHud
+            user={user}
+            serverOnline={serverOnline}
+            saving={saving}
+            onManualSave={() => void performSave(false)}
+          />
+          <QuestTracker />
+          <VisitBanner />
+          <LayoutToolbar />
+          <InspectorDrawer />
+          <BottomDock />
+          <ManagementModal />
+          <CelebrationModals />
+          <ItemInfoModal />
+          <CoopModal user={user} serverOnline={serverOnline} />
+        </>
+      ) : null}
+
       <AuthModal
         user={user}
         serverOnline={serverOnline}
+        forceLogin={authChecked && !user}
         onAuthSuccess={(u, hasCloudSave) => {
           setUser(u);
           if (!hasCloudSave) {
@@ -251,6 +266,11 @@ export const App: React.FC = () => {
         }}
         onLogoutSuccess={() => {
           setUser(null);
+          const store = useGameStore.getState();
+          store.setActivePanel(null);
+          store.setSelected(null);
+          store.setLayoutEditMode(false);
+          store.resetFarm();
         }}
         onManualSave={() => void performSave(false)}
       />
