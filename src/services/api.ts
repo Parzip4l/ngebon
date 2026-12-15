@@ -9,6 +9,7 @@ export interface AuthResponse {
   token?: string;
   user?: AuthUser;
   save?: GameSnapshot | null;
+  autoFriended?: string | null;
   error?: string;
 }
 
@@ -193,21 +194,28 @@ export async function apiLogout(): Promise<void> {
   setStoredToken(null);
 }
 
-export async function apiSaveGame(snapshot: GameSnapshot): Promise<SaveResponse> {
+export async function apiSaveGame(
+  snapshot: GameSnapshot,
+  opts?: { keepalive?: boolean }
+): Promise<SaveResponse> {
   saveLocalBackup(snapshot);
   const token = getStoredToken();
   if (!token) {
     return { ok: true, savedAt: Date.now() };
   }
   try {
+    const body = JSON.stringify({ snapshot });
+    // keepalive guarantees completion when closing tab / switching PWA apps (browsers cap keepalive payload at ~64KB)
+    const useKeepalive = Boolean(opts?.keepalive && body.length < 60000);
     return await requestJson<SaveResponse>('save.php', {
       method: 'POST',
-      body: JSON.stringify({ snapshot }),
+      body,
+      ...(useKeepalive ? { keepalive: true } : {}),
     });
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : 'Gagal menyimpan ke server.',
+      error: err instanceof Error ? err.message : 'Gagal menyimpan progres.',
     };
   }
 }

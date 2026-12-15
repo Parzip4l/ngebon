@@ -192,17 +192,32 @@ export const CoopModal: React.FC<CoopModalProps> = ({ user, serverOnline }) => {
     pushToast(`Kode ${coopRoom.inviteCode} disalin! Kirim ke temanmu.`, 'info');
   };
 
+  const sobirinEntry =
+    friends.find((f) => f.username.toLowerCase() === 'sobirin') ??
+    discover.find((f) => f.username.toLowerCase() === 'sobirin') ??
+    null;
+
   const renderFriendCard = (f: FriendSummary) => {
     const rank = getLevelRank(f.level);
+    const isSobirin = f.username.toLowerCase() === 'sobirin';
     return (
       <div
         key={f.userId}
-        className="p-3 rounded-xl bg-white/5 border border-white/10 space-y-2"
+        className={`p-3 rounded-xl space-y-2 border ${
+          isSobirin
+            ? 'bg-amber-500/10 border-amber-400/45 shadow-md'
+            : 'bg-white/5 border-white/10'
+        }`}
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="text-xs font-extrabold text-stone-100 flex items-center gap-1.5 flex-wrap">
               <span>{rank.badge} {f.username}</span>
+              {isSobirin && (
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-400/25 border border-amber-300/40 text-amber-200 font-extrabold">
+                  👑 Pembuat • Inspirasi
+                </span>
+              )}
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
                 Lv.{f.level} • {rank.title}
               </span>
@@ -343,6 +358,38 @@ export const CoopModal: React.FC<CoopModalProps> = ({ user, serverOnline }) => {
               {/* TAB 1: FRIENDS LIST + PROGRESS + VISIT FARM */}
               {tab === 'friends' && (
                 <div className="space-y-4">
+                  {user.username.toLowerCase() !== 'sobirin' && (
+                    <div className="p-3 rounded-xl bg-gradient-to-r from-amber-500/15 to-emerald-500/10 border border-amber-400/40 flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-extrabold text-amber-300">
+                          👑 Hint: Lihat Kebun @sobirin!
+                        </div>
+                        <p className="text-[11px] text-stone-200 leading-snug mt-0.5">
+                          Akun baru otomatis berteman dengan <span className="font-bold text-amber-200">sobirin</span>. Kamu bisa berkunjung untuk intip tata letak lahan, pabrik & progres kebunnya!
+                        </p>
+                      </div>
+                      {sobirinEntry ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleVisit(sobirinEntry)}
+                          className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-[11px] flex items-center gap-1 shrink-0 shadow"
+                        >
+                          <Eye className="w-3.5 h-3.5" /> Lihat Kebun sobirin
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleAddFriend('sobirin')}
+                          className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-[11px] flex items-center gap-1 shrink-0 shadow"
+                        >
+                          <UserPlus className="w-3.5 h-3.5" /> Tambah sobirin
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();

@@ -38,16 +38,20 @@ import { AuthUser, ClimateAnomaly, SimSpeed, WeatherType } from '../game/types';
 
 interface TopHudProps {
   user: AuthUser | null;
+  isGuest?: boolean;
   serverOnline: boolean;
   saving: boolean;
+  lastSavedAt?: number | null;
   onManualSave: () => void;
   onOpenSuperadmin?: () => void;
 }
 
 export const TopHud: React.FC<TopHudProps> = ({
   user,
+  isGuest = false,
   serverOnline,
   saving,
+  lastSavedAt = null,
   onManualSave,
   onOpenSuperadmin,
 }) => {
@@ -643,20 +647,34 @@ export const TopHud: React.FC<TopHudProps> = ({
         <button
           type="button"
           onClick={() => setActivePanel('account')}
-          title={user ? `Akun: ${user.username}` : 'Login / Daftar'}
+          title={
+            user
+              ? saving
+                ? `Akun: ${user.username} • Menyimpan otomatis...`
+                : lastSavedAt
+                  ? `Akun: ${user.username} • Auto-save terakhir ${new Date(lastSavedAt).toLocaleTimeString('id-ID')}`
+                  : `Akun: ${user.username} • Auto-save aktif`
+              : isGuest
+                ? 'Mode Tamu (Guest) — Klik untuk Masuk / Daftar agar progres tersimpan otomatis'
+                : 'Login / Daftar'
+          }
           className="flex items-center gap-1.5 bg-stone-950/85 hover:bg-stone-900 backdrop-blur-md border border-white/15 rounded-xl px-2.5 py-2 [@media(max-height:520px)]:px-2 [@media(max-height:520px)]:py-1.5 text-xs [@media(max-height:520px)]:text-[10px] font-bold text-stone-100 shadow-xl transition-all"
         >
           <User className="w-4 h-4 [@media(max-height:520px)]:w-3.5 [@media(max-height:520px)]:h-3.5 text-amber-300" />
           <span className="max-w-[68px] sm:max-w-[88px] truncate [@media(max-height:520px)]:hidden">
-            {user ? user.username : 'Login'}
+            {user ? user.username : isGuest ? 'Tamu' : 'Login'}
           </span>
           <span
             className={`w-2 h-2 rounded-full ${
               user && serverOnline
-                ? 'bg-emerald-400'
-                : serverOnline
-                  ? 'bg-amber-400'
-                  : 'bg-stone-500'
+                ? saving
+                  ? 'bg-amber-300 animate-pulse'
+                  : 'bg-emerald-400'
+                : isGuest
+                  ? 'bg-sky-400'
+                  : serverOnline
+                    ? 'bg-amber-400'
+                    : 'bg-stone-500'
             }`}
           />
         </button>

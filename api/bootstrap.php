@@ -362,3 +362,46 @@ function load_user_save(PDO $pdo, int $userId): ?array {
     $decoded = json_decode((string)$row['state_json'], true);
     return is_array($decoded) ? $decoded : null;
 }
+
+function get_default_friend_username(): string {
+    global $CONFIG;
+    $explicit = trim((string)($CONFIG['default_friend_username'] ?? ''));
+    if ($explicit !== '') {
+        return $explicit;
+    }
+    $admins = $CONFIG['superadmin_usernames'] ?? ['sobirin'];
+    if (is_array($admins) && !empty($admins[0])) {
+        return trim((string)$admins[0]);
+    }
+    return 'sobirin';
+}
+
+function auto_friend_default_mentor(PDO $pdo, int $newUserId): ?string {
+    global $CONFIG;
+    $mentorName = get_default_friend_username();
+    if ($mentorName === '') {
+        return null;
+    }
+    try {
+        $st = $pdo->prepare('SELECT id, username FROM users WHERE LOWER(username) = LOWER(:u) LIMIT 1');
+        $st->execute([':u' => $mentorName]);
+        $mentor = $st->fetch();
+        if (!$mentor) {
+            return null;
+        }
+        $mentorId = (int)$mentor['id'];
+        if ($mentorId <= 0 || $mentorId === $newUserId) {
+            return null;
+        }
+        $driver = $CONFIG['driver'] ?? 'mysql';
+        $sql = $driver === 'sqlite'
+            ? 'INSERT OR IGNORE INTO friendships (user_id, friend_user_id) VALUES (:a, :b)'
+            : 'INSERT IGNORE INTO friendships (user_id, friend_user_id) VALUES (:a, :b)';
+        $ins = $pdo->prepare($sql);
+        $ins->execute([':a' => $newUserId, ':b' => $mentorId]);
+        $ins->execute([':a' => $mentorId, ':b' => $newUserId]);
+        return (string)$mentor['username'];
+    } catch (Throwable $e) {
+        return null;
+    }
+}

@@ -15,8 +15,12 @@ import { getPwaState, PwaState, subscribePwa, triggerPwaInstall } from '../servi
 interface AuthModalProps {
   user: AuthUser | null;
   serverOnline: boolean;
-  forceLogin?: boolean;
-  onAuthSuccess: (user: AuthUser, hasCloudSave: boolean) => void;
+  isGuest?: boolean;
+  welcomeGate?: boolean;
+  saving?: boolean;
+  lastSavedAt?: number | null;
+  onAuthSuccess: (user: AuthUser, hasSavedFarm: boolean, isNewRegister?: boolean) => void;
+  onContinueAsGuest?: () => void;
   onLogoutSuccess: () => void;
   onManualSave: () => void;
   onOpenSuperadmin?: () => void;
@@ -25,8 +29,12 @@ interface AuthModalProps {
 export const AuthModal: React.FC<AuthModalProps> = ({
   user,
   serverOnline,
-  forceLogin = false,
+  isGuest = false,
+  welcomeGate = false,
+  saving = false,
+  lastSavedAt = null,
   onAuthSuccess,
+  onContinueAsGuest,
   onLogoutSuccess,
   onManualSave,
   onOpenSuperadmin,
@@ -35,6 +43,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const loadSnapshot = useGameStore((s) => s.loadSnapshot);
   const resetFarm = useGameStore((s) => s.resetFarm);
+  const setFarmName = useGameStore((s) => s.setFarmName);
   const stats = useGameStore((s) => s.stats);
   const pushToast = useGameStore((s) => s.pushToast);
 
@@ -53,8 +62,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     return subscribePwa(setPwa);
   }, []);
 
-  const isMandatoryGate = Boolean(forceLogin && !user);
-  if (!isMandatoryGate && activePanel !== 'account') return null;
+  const isWelcomeGate = Boolean(welcomeGate && !user);
+  if (!isWelcomeGate && activePanel !== 'account') return null;
+
+  const formattedSavedTime = lastSavedAt
+    ? new Date(lastSavedAt).toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      })
+    : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,16 +111,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         return;
       }
 
+      const isNewReg = mode === 'register';
       if (res.save) {
         loadSnapshot(res.save, true);
+      } else if (isGuest && isNewReg) {
+        // Keep existing Guest farm progress and bind it to the newly registered account!
+        if (res.user.farmName) setFarmName(res.user.farmName);
       } else {
         resetFarm(res.user.farmName);
       }
-      onAuthSuccess(res.user, Boolean(res.save));
+      onAuthSuccess(res.user, Boolean(res.save), isNewReg);
+      const mentorName = res.autoFriended ?? 'sobirin';
       pushToast(
         mode === 'login'
-          ? `Selamat datang kembali, ${res.user.username}!`
-          : `Akun ${res.user.username} berhasil dibuat!`,
+          ? `Selamat datang kembali, ${res.user.username}! Auto-save aktif.`
+          : res.user.username.toLowerCase() !== 'sobirin'
+            ? `🎉 Akun ${res.user.username} dibuat! Auto-save aktif & otomatis berteman dengan @${mentorName}!`
+            : `Akun ${res.user.username} berhasil dibuat! Auto-save aktif.`,
         'success'
       );
       setActivePanel(null);
@@ -140,7 +164,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   return (
     <div
       className={`fixed inset-0 z-[70] flex items-center justify-center p-2.5 sm:p-4 ${
-        isMandatoryGate
+        isWelcomeGate
           ? 'bg-stone-950/75 backdrop-blur-md'
           : 'bg-black/60 backdrop-blur-sm'
       }`}
@@ -151,25 +175,32 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <h2 className="text-sm sm:text-base font-extrabold text-stone-100">
               {user
                 ? `Profil Petani: ${user.username}`
-                : isMandatoryGate
+                : isWelcomeGate
                   ? '🌴 Selamat Datang di Ngebon'
-                  : 'Akun & Simpan Progres'}
+                  : isGuest
+                    ? '👤 Mode Tamu (Guest) — Daftar / Masuk'
+                    : 'Akun & Simpan Progres'}
             </h2>
-            {isMandatoryGate && (
+            {isWelcomeGate && (
               <p className="text-[11px] text-amber-300 font-semibold mt-0.5">
-                Silakan masuk atau daftar akun untuk mulai bermain!
+                Masuk / daftar untuk Auto-Save & Teman, atau coba dulu sebagai Tamu!
               </p>
             )}
           </div>
-          {!isMandatoryGate && (
-            <button
-              type="button"
-              onClick={() => setActivePanel(null)}
-              className="p-1.5 rounded-xl hover:bg-white/10 text-stone-400"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              if (isWelcomeGate && onContinueAsGuest) {
+                onContinueAsGuest();
+              } else {
+                setActivePanel(null);
+              }
+            }}
+            title={isWelcomeGate ? 'Main sebagai Tamu' : 'Tutup'}
+            className="p-1.5 rounded-xl hover:bg-white/10 text-stone-400"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
         <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto flex-1">
@@ -212,6 +243,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <div className="flex justify-between">
                   <span className="text-stone-400">Produk Diolah</span>
                   <span className="font-bold text-stone-100">{stats.itemsProcessed}</span>
+                </div>
+                <div className="flex justify-between items-center pt-1.5 mt-1 border-t border-white/10">
+                  <span className="text-stone-400">Simpan Otomatis</span>
+                  <span className="font-bold text-emerald-300 flex items-center gap-1.5">
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        saving ? 'bg-amber-400 animate-ping' : 'bg-emerald-400'
+                      }`}
+                    />
+                    {saving
+                      ? 'Menyimpan...'
+                      : formattedSavedTime
+                        ? `Aktif • ${formattedSavedTime}`
+                        : 'Auto-Save Aktif'}
+                  </span>
                 </div>
               </div>
 
@@ -433,6 +479,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       ? 'Daftar & Mulai Ngebon'
                       : 'Reset Password Sekarang'}
               </button>
+
+              {isWelcomeGate && onContinueAsGuest && (
+                <button
+                  type="button"
+                  onClick={onContinueAsGuest}
+                  className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-stone-100 font-extrabold text-xs flex items-center justify-center gap-1.5 transition"
+                >
+                  🌱 Main sebagai Tamu (Guest)
+                </button>
+              )}
+
+              {isGuest && !isWelcomeGate && (
+                <div className="px-3 py-2 rounded-xl bg-sky-500/10 border border-sky-400/30 text-[11px] text-sky-200 leading-snug">
+                  💡 Kamu sedang bermain sebagai <span className="font-bold">Tamu</span> (progres tersimpan sementara di perangkat ini). Daftar akun sekarang agar progres kebunmu langsung tersimpan otomatis & aman!
+                </div>
+              )}
 
               {!pwa.isInstalled && (
                 <button

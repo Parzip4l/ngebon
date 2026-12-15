@@ -58,6 +58,7 @@ if ($action === 'register' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $ins->execute([':u' => $username, ':h' => $hash, ':rh' => $recHash, ':f' => $farmName]);
     }
     $userId = (int)$pdo->lastInsertId();
+    $autoFriended = auto_friend_default_mentor($pdo, $userId);
 
     $token = bin2hex(random_bytes(32));
     $expiresAt = date('Y-m-d H:i:s', time() + $sessionDays * 86400);
@@ -78,6 +79,7 @@ if ($action === 'register' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             'isSuperadmin' => $assignedRole === 'superadmin',
         ],
         'save' => null,
+        'autoFriended' => $autoFriended,
     ], 201);
 }
 

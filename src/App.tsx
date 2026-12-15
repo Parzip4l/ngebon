@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Eye, X } from 'lucide-react';
 import { AuthModal } from './components/AuthModal';
 import { BottomDock } from './components/BottomDock';
 import { CelebrationModals } from './components/CelebrationModals';
@@ -14,16 +15,22 @@ import { Scene3D } from './components/Scene3D';
 import { SuperadminPage } from './components/SuperadminPage';
 import { TopHud } from './components/TopHud';
 import { VisitBanner } from './components/VisitBanner';
+import { createInitialSnapshot } from './game/initialState';
 import { useGameStore } from './game/store';
 import { AuthUser } from './game/types';
 import {
   apiHealthCheck,
   apiMe,
   apiSaveGame,
+  loadLocalBackup,
   saveLocalBackup,
 } from './services/api';
 import { apiCoopPoll } from './services/coopApi';
-import { apiClaimFriendHelps } from './services/friendsApi';
+import {
+  apiClaimFriendHelps,
+  apiListFriends,
+  apiVisitFriendFarm,
+} from './services/friendsApi';
 
 function checkIsAdminRoute(): boolean {
   if (typeof window === 'undefined') return false;
@@ -34,18 +41,91 @@ function checkIsAdminRoute(): boolean {
   return false;
 }
 
+const GUEST_MODE_KEY = 'ngebon_guest_mode_v1';
+
 export const App: React.FC = () => {
   const viewMode = useGameStore((s) => s.viewMode);
   const toasts = useGameStore((s) => s.toasts);
   const pushToast = useGameStore((s) => s.pushToast);
+  const layoutEditMode = useGameStore((s) => s.layoutEditMode);
+  const visiting = useGameStore((s) => s.visiting);
+  const activePanel = useGameStore((s) => s.activePanel);
 
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [guestMode, setGuestMode] = useState(false);
   const [authChecked, setAuthChecked] = useState(false);
   const [serverOnline, setServerOnline] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
+  const [showSobirinHint, setShowSobirinHint] = useState(false);
+  const [visitingSobirinBusy, setVisitingSobirinBusy] = useState(false);
   const [isAdminPage, setIsAdminPage] = useState<boolean>(() => checkIsAdminRoute());
   const hydratedRef = useRef(false);
+  const inFlightSaveRef = useRef(false);
   const lastAppliedCoopActionId = useRef(0);
+  const isPlaying = Boolean(user || guestMode);
+
+  const getSobirinHintKey = (username: string) =>
+    `ngebon_seen_sobirin_hint_${username.toLowerCase()}`;
+
+  const dismissSobirinHint = useCallback(() => {
+    setShowSobirinHint(false);
+    if (user) {
+      try {
+        localStorage.setItem(getSobirinHintKey(user.username), '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [user]);
+
+  const handleQuickVisitSobirin = useCallback(async () => {
+    if (!user || !serverOnline || visitingSobirinBusy) return;
+    setVisitingSobirinBusy(true);
+    try {
+      const listRes = await apiListFriends();
+      const all = [...(listRes.friends ?? []), ...(listRes.discover ?? [])];
+      const target = all.find((f) => f.username.toLowerCase() === 'sobirin');
+      if (target) {
+        const visitRes = await apiVisitFriendFarm(target.userId);
+        if (visitRes.ok && visitRes.friend) {
+          const snap = visitRes.snapshot ?? createInitialSnapshot(visitRes.friend.farmName);
+          useGameStore
+            .getState()
+            .startVisitingFriend(
+              visitRes.friend.userId,
+              visitRes.friend.username,
+              visitRes.friend.farmName,
+              visitRes.friend.level,
+              snap
+            );
+          dismissSobirinHint();
+          return;
+        }
+      }
+      // Fallback: open Teman modal so player can see sobirin & other friends
+      dismissSobirinHint();
+      useGameStore.getState().setActivePanel('coop');
+    } finally {
+      setVisitingSobirinBusy(false);
+    }
+  }, [dismissSobirinHint, serverOnline, user, visitingSobirinBusy]);
+
+  // Show the helpful "@sobirin" hint card for non-sobirin players who haven't dismissed it yet
+  useEffect(() => {
+    if (!user || !serverOnline || user.username.toLowerCase() === 'sobirin') {
+      setShowSobirinHint(false);
+      return;
+    }
+    try {
+      const seen = localStorage.getItem(getSobirinHintKey(user.username));
+      if (!seen) {
+        setShowSobirinHint(true);
+      }
+    } catch {
+      setShowSobirinHint(true);
+    }
+  }, [user, serverOnline]);
 
   useEffect(() => {
     const syncRoute = () => setIsAdminPage(checkIsAdminRoute());
@@ -78,30 +158,58 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  const enterGuestMode = useCallback(() => {
+    try {
+      localStorage.setItem(GUEST_MODE_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+    const localSnap = loadLocalBackup();
+    if (localSnap) {
+      useGameStore.getState().loadSnapshot(localSnap, true);
+    }
+    setGuestMode(true);
+    useGameStore.getState().setActivePanel(null);
+    pushToast('🌱 Bermain sebagai Tamu! Daftar akun kapan saja untuk Auto-Save & Teman.', 'info');
+  }, [pushToast]);
+
   const performSave = useCallback(
-    async (silent = false) => {
+    async (silent = false, keepalive = false) => {
       const store = useGameStore.getState();
       if (store.visiting) return; // Jangan pernah timpa save sendiri saat berkunjung ke kebun teman!
       const snap = store.exportSnapshot();
+      saveLocalBackup(snap);
+      if (!user) {
+        // Guest mode: simpan di perangkat lokal saja
+        setLastSavedAt(Date.now());
+        if (!silent) {
+          pushToast('Progres Tamu tersimpan di perangkat ini. Daftar akun untuk simpan online otomatis!', 'info');
+        }
+        return;
+      }
+      if (inFlightSaveRef.current && !keepalive) return;
+      inFlightSaveRef.current = true;
       setSaving(true);
       try {
-        const res = await apiSaveGame(snap);
+        const res = await apiSaveGame(snap, { keepalive });
         if (res.ok) {
           store.markClean();
+          setLastSavedAt(Date.now());
           if (!silent) {
             pushToast('Progres kebun berhasil disimpan!', 'success');
           }
         } else if (!silent) {
-          pushToast(res.error ?? 'Progres tersimpan di perangkat ini.', 'warn');
+          pushToast(res.error ?? 'Progres tersimpan sementara di perangkat ini.', 'warn');
         }
       } finally {
+        inFlightSaveRef.current = false;
         setSaving(false);
       }
     },
     [pushToast, user]
   );
 
-  // Startup: check PHP server health + existing session or local save
+  // Startup: check server health + existing session, or resume Guest mode if previously chosen
   useEffect(() => {
     if (hydratedRef.current) return;
     hydratedRef.current = true;
@@ -114,13 +222,27 @@ export const App: React.FC = () => {
           const me = await apiMe();
           if (me.ok && me.user) {
             setUser(me.user);
+            setGuestMode(false);
             if (me.save) {
               useGameStore.getState().loadSnapshot(me.save, true);
+              setLastSavedAt(Date.now());
               return;
             }
             useGameStore.getState().setFarmName(me.user.farmName);
             return;
           }
+        }
+        // Resume Guest session seamlessly if user previously played as Guest
+        try {
+          if (localStorage.getItem(GUEST_MODE_KEY) === '1') {
+            const localSnap = loadLocalBackup();
+            if (localSnap) {
+              useGameStore.getState().loadSnapshot(localSnap, true);
+            }
+            setGuestMode(true);
+          }
+        } catch {
+          // ignore
         }
       } finally {
         setAuthChecked(true);
@@ -128,9 +250,9 @@ export const App: React.FC = () => {
     })();
   }, []);
 
-  // Real-time simulation loop (ONLY runs after player logs in & outside Superadmin page!)
+  // Real-time simulation loop (runs for both logged-in users AND Guest players!)
   useEffect(() => {
-    if (!user || isAdminPage) return;
+    if (!isPlaying || isAdminPage) return;
     let last = performance.now();
     const timer = window.setInterval(() => {
       const now = performance.now();
@@ -139,7 +261,7 @@ export const App: React.FC = () => {
       useGameStore.getState().tick(dt);
     }, 80);
     return () => window.clearInterval(timer);
-  }, [user, isAdminPage]);
+  }, [isPlaying, isAdminPage]);
 
   // Co-op Online polling every 4 seconds (100% cPanel PHP + MySQL friendly!)
   useEffect(() => {
@@ -192,35 +314,68 @@ export const App: React.FC = () => {
     };
   }, [serverOnline, user, isAdminPage]);
 
-  // Auto-save every 20 seconds + beforeunload local snapshot (only when logged in!)
+  // Reliable Auto-Save:
+  // - Logged-in user: fast debounced auto-save (~3.5s after player action), periodic 12s background auto-save, plus immediate keepalive save on tab hide / PWA switch / page close!
+  // - Guest user: automatic local browser backup every 10s & on exit.
   useEffect(() => {
-    if (!user || isAdminPage) return;
+    if (!isPlaying || isAdminPage) return;
+
+    let debounceTimer: number | null = null;
+    const unsubDirty = useGameStore.subscribe((state, prev) => {
+      if (!user || !serverOnline || state.visiting) return;
+      if (state.dirty && (!prev.dirty || debounceTimer === null)) {
+        if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+        debounceTimer = window.setTimeout(() => {
+          debounceTimer = null;
+          void performSave(true, false);
+        }, 3500);
+      }
+    });
+
     const interval = window.setInterval(() => {
+      const store = useGameStore.getState();
+      if (store.visiting) return;
+      if (user && serverOnline) {
+        // Always auto-save logged-in player progress (captures passive crop/animal/palm/time progress too!)
+        void performSave(true, false);
+      } else {
+        saveLocalBackup(store.exportSnapshot());
+      }
+    }, user ? 12000 : 10000);
+
+    const flushOnExit = () => {
       const store = useGameStore.getState();
       if (store.visiting) return;
       const snap = store.exportSnapshot();
       saveLocalBackup(snap);
-      if (store.dirty) {
-        void performSave(true);
+      if (user && serverOnline) {
+        void apiSaveGame(snap, { keepalive: true });
       }
-    }, 20000);
-
-    const onUnload = () => {
-      const store = useGameStore.getState();
-      if (store.visiting) return;
-      saveLocalBackup(store.exportSnapshot());
     };
-    window.addEventListener('beforeunload', onUnload);
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushOnExit();
+      }
+    };
+
+    window.addEventListener('beforeunload', flushOnExit);
+    window.addEventListener('pagehide', flushOnExit);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      unsubDirty();
       window.clearInterval(interval);
-      window.removeEventListener('beforeunload', onUnload);
+      window.removeEventListener('beforeunload', flushOnExit);
+      window.removeEventListener('pagehide', flushOnExit);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [performSave, user, isAdminPage]);
+  }, [performSave, user, isPlaying, serverOnline, isAdminPage]);
 
-  // Keyboard shortcuts (Cities: Skylines style: Space, 1, 2, 3, V — active only when logged in!)
+  // Keyboard shortcuts (Cities: Skylines style: Space, 1, 2, 3, V — active when playing!)
   useEffect(() => {
-    if (!user || isAdminPage) return;
+    if (!isPlaying || isAdminPage) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (
         e.target instanceof HTMLInputElement ||
@@ -260,7 +415,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [user, isAdminPage]);
+  }, [isPlaying, isAdminPage]);
 
   if (isAdminPage) {
     return (
@@ -277,7 +432,7 @@ export const App: React.FC = () => {
     <div className="fixed inset-0 w-full h-full overflow-hidden bg-[#1b2419] text-stone-100">
       <LandscapeGuard />
 
-      <main className={`w-full h-full ${!user ? 'pointer-events-none select-none' : ''}`}>
+      <main className={`w-full h-full ${!isPlaying ? 'pointer-events-none select-none' : ''}`}>
         {viewMode === '3d' ? <Scene3D /> : <Scene2D />}
       </main>
 
@@ -287,17 +442,51 @@ export const App: React.FC = () => {
           <div className="text-sm font-extrabold text-amber-300">Memuat Kebun Nusantara...</div>
           <div className="text-[11px] text-stone-400 mt-1">Memeriksa sesi akun kamu</div>
         </div>
-      ) : user ? (
+      ) : isPlaying ? (
         <>
           <TopHud
             user={user}
+            isGuest={guestMode && !user}
             serverOnline={serverOnline}
             saving={saving}
+            lastSavedAt={lastSavedAt}
             onManualSave={() => void performSave(false)}
-            onOpenSuperadmin={user.isSuperadmin ? openSuperadminPage : undefined}
+            onOpenSuperadmin={user?.isSuperadmin ? openSuperadminPage : undefined}
           />
           <QuestTracker />
           <VisitBanner />
+
+          {/* Friendly onboarding hint to visit @sobirin's farm */}
+          {showSobirinHint && !layoutEditMode && !visiting && !activePanel && (
+            <div className="fixed top-[62px] [@media(max-height:520px)]:top-[48px] right-2 sm:right-3 z-30 w-[230px] sm:w-[270px] p-2.5 rounded-2xl bg-stone-950/92 border border-amber-400/50 shadow-2xl backdrop-blur-xl space-y-1.5">
+              <div className="flex items-start justify-between gap-1.5">
+                <div className="text-[11px] font-extrabold text-amber-300 leading-tight">
+                  👑 Berteman dengan @sobirin!
+                </div>
+                <button
+                  type="button"
+                  onClick={dismissSobirinHint}
+                  title="Tutup Hint"
+                  className="p-0.5 rounded-lg hover:bg-white/10 text-stone-400 shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <p className="text-[10px] sm:text-[11px] text-stone-200 leading-snug">
+                Kamu otomatis berteman dengan <span className="font-bold text-amber-200">sobirin</span>. Intip kebun & progresnya sebagai inspirasi!
+              </p>
+              <button
+                type="button"
+                disabled={visitingSobirinBusy}
+                onClick={() => void handleQuickVisitSobirin()}
+                className="w-full py-1.5 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-[11px] flex items-center justify-center gap-1.5 shadow disabled:opacity-60"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                {visitingSobirinBusy ? 'Membuka kebun...' : 'Lihat Kebun sobirin'}
+              </button>
+            </div>
+          )}
+
           <LayoutToolbar />
           <InspectorDrawer />
           <BottomDock />
@@ -311,15 +500,51 @@ export const App: React.FC = () => {
       <AuthModal
         user={user}
         serverOnline={serverOnline}
-        forceLogin={authChecked && !user}
-        onAuthSuccess={(u, hasCloudSave) => {
+        isGuest={guestMode && !user}
+        welcomeGate={authChecked && !isPlaying}
+        saving={saving}
+        lastSavedAt={lastSavedAt}
+        onContinueAsGuest={enterGuestMode}
+        onAuthSuccess={(u, hasSavedFarm, isNewRegister) => {
           setUser(u);
-          if (!hasCloudSave) {
-            void performSave(true);
+          setGuestMode(false);
+          try {
+            localStorage.removeItem(GUEST_MODE_KEY);
+          } catch {
+            // ignore
+          }
+          if (isNewRegister && u.username.toLowerCase() !== 'sobirin') {
+            try {
+              localStorage.removeItem(getSobirinHintKey(u.username));
+            } catch {
+              // ignore
+            }
+            setShowSobirinHint(true);
+          }
+          if (!hasSavedFarm) {
+            // Immediately save newly created / upgraded guest farm to the logged-in account!
+            window.setTimeout(() => {
+              const snap = useGameStore.getState().exportSnapshot();
+              void apiSaveGame(snap).then((res) => {
+                if (res.ok) {
+                  useGameStore.getState().markClean();
+                  setLastSavedAt(Date.now());
+                }
+              });
+            }, 150);
+          } else {
+            setLastSavedAt(Date.now());
           }
         }}
         onLogoutSuccess={() => {
           setUser(null);
+          setGuestMode(false);
+          setLastSavedAt(null);
+          try {
+            localStorage.removeItem(GUEST_MODE_KEY);
+          } catch {
+            // ignore
+          }
           const store = useGameStore.getState();
           store.setActivePanel(null);
           store.setSelected(null);

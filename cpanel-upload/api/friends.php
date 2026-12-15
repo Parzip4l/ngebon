@@ -43,7 +43,8 @@ function summarize_farm_row(array $row, bool $isFriend): array {
 }
 
 if ($action === 'list' && $_SERVER['REQUEST_METHOD'] === 'GET') {
-    // Friends list
+    $mentorName = get_default_friend_username();
+    // Friends list (pin mentor/owner account sobirin at the very top!)
     $fStmt = $pdo->prepare(
         'SELECT u.id, u.username, u.farm_name, fs.farm_name AS save_farm_name,
                 fs.coins, fs.level, fs.day, fs.state_json
@@ -51,9 +52,9 @@ if ($action === 'list' && $_SERVER['REQUEST_METHOD'] === 'GET') {
          INNER JOIN users u ON u.id = fr.friend_user_id
          LEFT JOIN farm_saves fs ON fs.user_id = u.id
          WHERE fr.user_id = :uid
-         ORDER BY fs.level DESC, u.username ASC'
+         ORDER BY CASE WHEN LOWER(u.username) = LOWER(:mentor) THEN 0 ELSE 1 END, fs.level DESC, u.username ASC'
     );
-    $fStmt->execute([':uid' => $user['id']]);
+    $fStmt->execute([':uid' => $user['id'], ':mentor' => $mentorName]);
     $friends = [];
     $friendIds = [$user['id']];
     foreach ($fStmt->fetchAll() as $row) {
