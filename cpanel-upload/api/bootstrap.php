@@ -174,6 +174,18 @@ function init_sqlite_schema(PDO $pdo): void {
             user_agent TEXT NOT NULL DEFAULT '',
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
         );
+        CREATE TABLE IF NOT EXISTS guest_presence (
+            guest_id TEXT PRIMARY KEY,
+            farm_name TEXT NOT NULL DEFAULT 'Kebun Tamu',
+            level INTEGER NOT NULL DEFAULT 1,
+            coins INTEGER NOT NULL DEFAULT 650,
+            day INTEGER NOT NULL DEFAULT 1,
+            unlocked_plots INTEGER NOT NULL DEFAULT 4,
+            animal_count INTEGER NOT NULL DEFAULT 0,
+            first_seen_at INTEGER NOT NULL DEFAULT 0,
+            last_seen_at INTEGER NOT NULL DEFAULT 0,
+            user_agent TEXT NOT NULL DEFAULT ''
+        );
     ");
     // Safe migration for existing SQLite databases missing recovery_hash or role
     $cols = $pdo->query("PRAGMA table_info(users)")->fetchAll();
@@ -265,6 +277,40 @@ function ensure_presence_table(PDO $pdo): bool {
                 user_agent VARCHAR(180) NOT NULL DEFAULT '',
                 INDEX idx_user_presence_seen (last_seen_at),
                 CONSTRAINT fk_user_presence_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+        $ready = true;
+    } catch (Throwable $e) {
+        $ready = false;
+    }
+    return $ready;
+}
+
+function ensure_guest_presence_table(PDO $pdo): bool {
+    global $CONFIG;
+    static $ready = null;
+    if ($ready !== null) {
+        return $ready;
+    }
+    $driver = $CONFIG['driver'] ?? 'mysql';
+    if ($driver === 'sqlite') {
+        $ready = true;
+        return true;
+    }
+    try {
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS guest_presence (
+                guest_id VARCHAR(48) NOT NULL PRIMARY KEY,
+                farm_name VARCHAR(80) NOT NULL DEFAULT 'Kebun Tamu',
+                level INT NOT NULL DEFAULT 1,
+                coins BIGINT NOT NULL DEFAULT 650,
+                day INT NOT NULL DEFAULT 1,
+                unlocked_plots INT NOT NULL DEFAULT 4,
+                animal_count INT NOT NULL DEFAULT 0,
+                first_seen_at INT UNSIGNED NOT NULL DEFAULT 0,
+                last_seen_at INT UNSIGNED NOT NULL DEFAULT 0,
+                user_agent VARCHAR(180) NOT NULL DEFAULT '',
+                INDEX idx_guest_presence_seen (last_seen_at)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         ");
         $ready = true;

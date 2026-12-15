@@ -21,6 +21,26 @@ export interface AdminSummary {
   totalPalmHectares: number;
   avgLevel: number;
   maxLevel: number;
+  guestsOnlineNow?: number;
+  guestsActive15m?: number;
+  guestsActiveToday?: number;
+  guestsTotal?: number;
+  totalOnlineAll?: number;
+}
+
+export interface AdminGuestRow {
+  guestId: string;
+  shortCode: string;
+  farmName: string;
+  level: number;
+  coins: number;
+  day: number;
+  unlockedPlots: number;
+  animalCount: number;
+  status: PlayerActivityStatus;
+  firstSeenAt: number;
+  lastSeenAt: number;
+  device: string;
 }
 
 export interface AdminRegistrationDay {
@@ -76,6 +96,7 @@ export interface AdminOverviewResponse {
   registrationsByDay?: AdminRegistrationDay[];
   levelDistribution?: AdminLevelBucket[];
   players?: AdminPlayerRow[];
+  guests?: AdminGuestRow[];
 }
 
 export async function apiAdminOverview(): Promise<AdminOverviewResponse> {

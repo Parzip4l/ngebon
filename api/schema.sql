@@ -94,3 +94,18 @@ CREATE TABLE IF NOT EXISTS user_presence (
   INDEX idx_user_presence_seen (last_seen_at),
   CONSTRAINT fk_user_presence_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Tabel Kehadiran Tamu / Guest Anonim (untuk Superadmin Monitoring)
+CREATE TABLE IF NOT EXISTS guest_presence (
+  guest_id VARCHAR(48) NOT NULL PRIMARY KEY,
+  farm_name VARCHAR(80) NOT NULL DEFAULT 'Kebun Tamu',
+  level INT NOT NULL DEFAULT 1,
+  coins BIGINT NOT NULL DEFAULT 650,
+  day INT NOT NULL DEFAULT 1,
+  unlocked_plots INT NOT NULL DEFAULT 4,
+  animal_count INT NOT NULL DEFAULT 0,
+  first_seen_at INT UNSIGNED NOT NULL DEFAULT 0,
+  last_seen_at INT UNSIGNED NOT NULL DEFAULT 0,
+  user_agent VARCHAR(180) NOT NULL DEFAULT '',
+  INDEX idx_guest_presence_seen (last_seen_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

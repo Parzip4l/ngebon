@@ -303,6 +303,60 @@ if ($action === 'overview' && $_SERVER['REQUEST_METHOD'] === 'GET') {
         $levelDistribution[] = ['level' => $lv, 'count' => $cnt];
     }
 
+    // Ambil data Tamu (Guest) dari guest_presence
+    $guestsOnlineNow = 0;
+    $guestsActive15m = 0;
+    $guestsActiveToday = 0;
+    $guests = [];
+    if (ensure_guest_presence_table($pdo)) {
+        try {
+            $gRows = $pdo->query(
+                'SELECT guest_id, farm_name, level, coins, day, unlocked_plots, animal_count,
+                        first_seen_at, last_seen_at, user_agent
+                 FROM guest_presence
+                 ORDER BY last_seen_at DESC
+                 LIMIT 200'
+            )->fetchAll();
+            foreach ($gRows as $gr) {
+                $gid = (string)$gr['guest_id'];
+                $gLast = (int)$gr['last_seen_at'];
+                $gFirst = (int)$gr['first_seen_at'];
+                if ($gLast >= $onlineCutoff) {
+                    $gStatus = 'online';
+                    $guestsOnlineNow++;
+                    $guestsActive15m++;
+                    $guestsActiveToday++;
+                } elseif ($gLast >= $idleCutoff) {
+                    $gStatus = 'idle';
+                    $guestsActive15m++;
+                    $guestsActiveToday++;
+                } elseif ($gLast >= $todayCutoff) {
+                    $gStatus = 'today';
+                    $guestsActiveToday++;
+                } else {
+                    $gStatus = 'offline';
+                }
+                $shortCode = strtoupper(substr(preg_replace('/^gst_/', '', $gid) ?: $gid, 0, 6));
+                $guests[] = [
+                    'guestId' => $gid,
+                    'shortCode' => $shortCode,
+                    'farmName' => (string)($gr['farm_name'] ?: 'Kebun Tamu'),
+                    'level' => max(1, (int)$gr['level']),
+                    'coins' => (int)$gr['coins'],
+                    'day' => max(1, (int)$gr['day']),
+                    'unlockedPlots' => (int)$gr['unlocked_plots'],
+                    'animalCount' => (int)$gr['animal_count'],
+                    'status' => $gStatus,
+                    'firstSeenAt' => $gFirst,
+                    'lastSeenAt' => $gLast,
+                    'device' => parse_device_label((string)($gr['user_agent'] ?? '')),
+                ];
+            }
+        } catch (Throwable $e) {
+            $guests = [];
+        }
+    }
+
     json_response([
         'ok' => true,
         'serverTime' => $now,
@@ -329,10 +383,16 @@ if ($action === 'overview' && $_SERVER['REQUEST_METHOD'] === 'GET') {
             'totalPalmHectares' => $totalPalmHectares,
             'avgLevel' => $totalUsers > 0 ? round($levelSum / $totalUsers, 1) : 0,
             'maxLevel' => $maxLevel,
+            'guestsOnlineNow' => $guestsOnlineNow,
+            'guestsActive15m' => $guestsActive15m,
+            'guestsActiveToday' => $guestsActiveToday,
+            'guestsTotal' => count($guests),
+            'totalOnlineAll' => $onlineNow + $guestsOnlineNow,
         ],
         'registrationsByDay' => array_values($regBuckets),
         'levelDistribution' => $levelDistribution,
         'players' => $players,
+        'guests' => $guests,
     ]);
 }
 

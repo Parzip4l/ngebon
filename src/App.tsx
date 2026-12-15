@@ -19,6 +19,8 @@ import { createInitialSnapshot } from './game/initialState';
 import { useGameStore } from './game/store';
 import { AuthUser } from './game/types';
 import {
+  apiGuestMarkConverted,
+  apiGuestPing,
   apiHealthCheck,
   apiMe,
   apiSaveGame,
@@ -262,6 +264,25 @@ export const App: React.FC = () => {
     }, 80);
     return () => window.clearInterval(timer);
   }, [isPlaying, isAdminPage]);
+
+  // Anonymous Guest heartbeat every 20 seconds so Superadmin can monitor live Guest players
+  useEffect(() => {
+    if (!guestMode || user || !serverOnline || isAdminPage) return;
+    const sendPing = () => {
+      const s = useGameStore.getState();
+      void apiGuestPing({
+        farmName: s.farmName,
+        level: s.level,
+        coins: s.coins,
+        day: s.day,
+        unlockedPlots: s.plots.filter((p) => p.unlocked).length,
+        animalCount: s.animals.length,
+      });
+    };
+    sendPing();
+    const timer = window.setInterval(sendPing, 20000);
+    return () => window.clearInterval(timer);
+  }, [guestMode, user, serverOnline, isAdminPage]);
 
   // Co-op Online polling every 4 seconds (100% cPanel PHP + MySQL friendly!)
   useEffect(() => {
@@ -508,6 +529,7 @@ export const App: React.FC = () => {
         onAuthSuccess={(u, hasSavedFarm, isNewRegister) => {
           setUser(u);
           setGuestMode(false);
+          void apiGuestMarkConverted();
           try {
             localStorage.removeItem(GUEST_MODE_KEY);
           } catch {

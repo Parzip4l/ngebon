@@ -3,6 +3,7 @@ import { AuthUser, GameSnapshot } from '../game/types';
 const API_BASE = './api';
 const LOCAL_SAVE_KEY = 'ngebon_local_save_v1';
 const TOKEN_KEY = 'ngebon_auth_token_v1';
+const GUEST_ID_KEY = 'ngebon_guest_id_v1';
 
 export interface AuthResponse {
   ok: boolean;
@@ -217,5 +218,59 @@ export async function apiSaveGame(
       ok: false,
       error: err instanceof Error ? err.message : 'Gagal menyimpan progres.',
     };
+  }
+}
+
+export function getOrCreateGuestId(): string {
+  try {
+    const existing = localStorage.getItem(GUEST_ID_KEY);
+    if (existing && /^[A-Za-z0-9_-]{8,48}$/.test(existing)) {
+      return existing;
+    }
+    const rand =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().replace(/-/g, '').slice(0, 16)
+        : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    const id = `gst_${rand}`;
+    localStorage.setItem(GUEST_ID_KEY, id);
+    return id;
+  } catch {
+    return `gst_${Date.now().toString(36)}`;
+  }
+}
+
+export async function apiGuestPing(payload: {
+  farmName: string;
+  level: number;
+  coins: number;
+  day: number;
+  unlockedPlots: number;
+  animalCount: number;
+}): Promise<void> {
+  try {
+    const guestId = getOrCreateGuestId();
+    await fetch(`${API_BASE}/guest_ping.php`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ guestId, action: 'ping', ...payload }),
+    });
+  } catch {
+    // Silent telemetry: never interrupt Guest gameplay
+  }
+}
+
+export async function apiGuestMarkConverted(): Promise<void> {
+  try {
+    const existing = localStorage.getItem(GUEST_ID_KEY);
+    if (!existing) return;
+    localStorage.removeItem(GUEST_ID_KEY);
+    await fetch(`${API_BASE}/guest_ping.php`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ guestId: existing, action: 'converted' }),
+      keepalive: true,
+    });
+  } catch {
+    // ignore
   }
 }

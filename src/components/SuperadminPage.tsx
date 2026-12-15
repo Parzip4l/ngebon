@@ -20,12 +20,14 @@ import {
   Sprout,
   Tablet,
   TrendingUp,
+  UserCheck,
   UserPlus,
   Users,
 } from 'lucide-react';
 import { formatHectares, formatRupiah } from '../game/format';
 import { AuthUser } from '../game/types';
 import {
+  AdminGuestRow,
   AdminOverviewResponse,
   AdminPlayerRow,
   apiAdminOverview,
@@ -39,7 +41,7 @@ interface SuperadminPageProps {
   onBackToGame: () => void;
 }
 
-type StatusFilter = 'all' | 'online' | 'today' | 'no_save';
+type StatusFilter = 'all' | 'online' | 'today' | 'no_save' | 'guests';
 type SortKey = 'last_seen' | 'level' | 'coins' | 'newest';
 
 function formatRelativeTime(tsSec: number, serverNowSec: number): string {
@@ -178,6 +180,32 @@ export const SuperadminPage: React.FC<SuperadminPageProps> = ({
     });
     return sorted;
   }, [data?.players, filter, sortBy, search]);
+
+  const filteredGuests = useMemo<AdminGuestRow[]>(() => {
+    const list = data?.guests ?? [];
+    const q = search.trim().toLowerCase();
+    const out = list.filter((g) => {
+      if (!q) return true;
+      return (
+        g.shortCode.toLowerCase().includes(q) ||
+        g.guestId.toLowerCase().includes(q) ||
+        g.farmName.toLowerCase().includes(q)
+      );
+    });
+    const sorted = [...out];
+    sorted.sort((a, b) => {
+      if (sortBy === 'level') {
+        if (b.level !== a.level) return b.level - a.level;
+        return b.coins - a.coins;
+      }
+      if (sortBy === 'coins') return b.coins - a.coins;
+      if (sortBy === 'newest') return b.firstSeenAt - a.firstSeenAt;
+      const rank = { online: 0, idle: 1, today: 2, offline: 3 };
+      if (rank[a.status] !== rank[b.status]) return rank[a.status] - rank[b.status];
+      return b.lastSeenAt - a.lastSeenAt;
+    });
+    return sorted;
+  }, [data?.guests, sortBy, search]);
 
   // 1) Loading auth check
   if (!authChecked) {
@@ -408,8 +436,8 @@ export const SuperadminPage: React.FC<SuperadminPageProps> = ({
         )}
 
         {/* Hero KPI Grid */}
-        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
-          {/* Card 1: Sedang Online Sekarang */}
+        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
+          {/* Card 1: Total Sedang Online Sekarang (Akun + Guest) */}
           <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-950/80 via-stone-950 to-stone-950 border border-emerald-400/35 p-4 shadow-lg">
             <div className="flex items-center justify-between text-emerald-300 text-xs font-bold">
               <span className="flex items-center gap-1.5">
@@ -420,17 +448,35 @@ export const SuperadminPage: React.FC<SuperadminPageProps> = ({
             </div>
             <div className="mt-2.5 flex items-baseline gap-2">
               <span className="text-3xl font-extrabold text-white tabular-nums">
-                {summary ? summary.onlineNow : '—'}
+                {summary ? (summary.totalOnlineAll ?? summary.onlineNow) : '—'}
               </span>
               <span className="text-xs font-semibold text-emerald-300/90">pemain</span>
             </div>
             <p className="mt-2 text-[11px] text-stone-400">
-              15 mnt terakhir:{' '}
-              <strong className="text-stone-200">{summary?.active15m ?? 0}</strong> user
+              <strong className="text-emerald-300">{summary?.onlineNow ?? 0}</strong> akun •{' '}
+              <strong className="text-cyan-300">{summary?.guestsOnlineNow ?? 0}</strong> tamu
             </p>
           </div>
 
-          {/* Card 2: Aktif 24 Jam (DAU) */}
+          {/* Card 2: Tamu (Guest) Live */}
+          <div className="rounded-2xl bg-gradient-to-br from-cyan-950/50 via-stone-950 to-stone-950 border border-cyan-400/30 p-4 shadow-lg">
+            <div className="flex items-center justify-between text-cyan-300 text-xs font-bold">
+              <span>Tamu (Guest) Live</span>
+              <UserCheck className="w-4 h-4 opacity-80" />
+            </div>
+            <div className="mt-2.5 flex items-baseline gap-2">
+              <span className="text-3xl font-extrabold text-white tabular-nums">
+                {summary ? (summary.guestsOnlineNow ?? 0) : '—'}
+              </span>
+              <span className="text-xs font-semibold text-cyan-300/90">online</span>
+            </div>
+            <p className="mt-2 text-[11px] text-stone-400">
+              24 jam: <strong className="text-stone-200">{summary?.guestsActiveToday ?? 0}</strong>{' '}
+              • Total: <strong className="text-stone-200">{summary?.guestsTotal ?? 0}</strong>
+            </p>
+          </div>
+
+          {/* Card 3: Aktif 24 Jam (DAU) */}
           <div className="rounded-2xl bg-stone-950/90 border border-white/10 p-4 shadow-lg">
             <div className="flex items-center justify-between text-sky-300 text-xs font-bold">
               <span>Aktif 24 Jam (DAU)</span>
@@ -443,8 +489,8 @@ export const SuperadminPage: React.FC<SuperadminPageProps> = ({
               <span className="text-xs font-bold text-sky-300/90">{activeTodayPct}%</span>
             </div>
             <p className="mt-2 text-[11px] text-stone-400">
-              Aktif 7 hari (WAU):{' '}
-              <strong className="text-stone-200">{summary?.active7d ?? 0}</strong> user
+              15 mnt: <strong className="text-stone-200">{summary?.active15m ?? 0}</strong> • 7 hari:{' '}
+              <strong className="text-stone-200">{summary?.active7d ?? 0}</strong>
             </p>
           </div>
 
@@ -610,9 +656,13 @@ export const SuperadminPage: React.FC<SuperadminPageProps> = ({
             <div>
               <h2 className="text-sm sm:text-base font-extrabold text-white flex items-center gap-2">
                 <Users className="w-4 h-4 text-emerald-400" />
-                Daftar Pemain & Aktivitas Real-time
+                {filter === 'guests'
+                  ? 'Daftar Tamu (Guest) Real-time'
+                  : 'Daftar Pemain & Aktivitas Real-time'}
                 <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-white/10 text-stone-300">
-                  {filteredPlayers.length} / {summary?.totalUsers ?? 0}
+                  {filter === 'guests'
+                    ? `${filteredGuests.length} / ${summary?.guestsTotal ?? 0}`
+                    : `${filteredPlayers.length} / ${summary?.totalUsers ?? 0}`}
                 </span>
               </h2>
               <p className="text-[11px] text-stone-400 mt-0.5">
@@ -624,13 +674,14 @@ export const SuperadminPage: React.FC<SuperadminPageProps> = ({
 
             <div className="flex flex-wrap items-center gap-2">
               {/* Filter Pills */}
-              <div className="inline-flex rounded-xl bg-stone-900 p-1 border border-white/10 text-[11px] font-bold">
+              <div className="inline-flex flex-wrap rounded-xl bg-stone-900 p-1 border border-white/10 text-[11px] font-bold">
                 {(
                   [
-                    { id: 'all', label: 'Semua' },
+                    { id: 'all', label: 'Semua Akun' },
                     { id: 'online', label: `Online (${summary?.onlineNow ?? 0})` },
                     { id: 'today', label: `24 Jam (${summary?.activeToday ?? 0})` },
                     { id: 'no_save', label: 'Belum Save' },
+                    { id: 'guests', label: `Tamu / Guest (${summary?.guestsTotal ?? 0})` },
                   ] as { id: StatusFilter; label: string }[]
                 ).map((tab) => (
                   <button
@@ -639,7 +690,9 @@ export const SuperadminPage: React.FC<SuperadminPageProps> = ({
                     onClick={() => setFilter(tab.id)}
                     className={`px-2.5 py-1 rounded-lg transition-colors ${
                       filter === tab.id
-                        ? 'bg-emerald-500 text-stone-950 font-extrabold'
+                        ? tab.id === 'guests'
+                          ? 'bg-cyan-400 text-stone-950 font-extrabold'
+                          : 'bg-emerald-500 text-stone-950 font-extrabold'
                         : 'text-stone-400 hover:text-stone-200'
                     }`}
                   >
@@ -688,7 +741,118 @@ export const SuperadminPage: React.FC<SuperadminPageProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5 text-xs">
-                {filteredPlayers.length === 0 ? (
+                {filter === 'guests' ? (
+                  filteredGuests.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-10 text-center text-stone-500 font-semibold">
+                        {loading
+                          ? 'Memuat data tamu...'
+                          : 'Belum ada pemain Tamu (Guest) yang tercatat.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredGuests.map((g) => (
+                      <tr
+                        key={g.guestId}
+                        className="hover:bg-white/[0.03] transition-colors"
+                      >
+                        {/* Status */}
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          {g.status === 'online' ? (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-[11px] font-extrabold text-emerald-300">
+                              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                              Online
+                            </span>
+                          ) : g.status === 'idle' ? (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/30 text-[11px] font-bold text-amber-300">
+                              <span className="w-2 h-2 rounded-full bg-amber-400" />
+                              Baru Aktif
+                            </span>
+                          ) : g.status === 'today' ? (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-500/10 border border-sky-400/25 text-[11px] font-bold text-sky-300">
+                              <span className="w-2 h-2 rounded-full bg-sky-400" />
+                              Hari Ini
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stone-800 border border-white/10 text-[11px] font-semibold text-stone-400">
+                              <span className="w-2 h-2 rounded-full bg-stone-500" />
+                              Offline
+                            </span>
+                          )}
+                        </td>
+
+                        {/* Guest ID & Farm */}
+                        <td className="py-3 px-3">
+                          <div className="flex items-center gap-1.5 font-extrabold text-white">
+                            <span>Tamu #{g.shortCode}</span>
+                            <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/40 text-[9px] font-extrabold text-cyan-300">
+                              GUEST
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-stone-400 truncate max-w-[200px]">
+                            {g.farmName}
+                          </div>
+                        </td>
+
+                        {/* Level / Day */}
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <div className="font-extrabold text-amber-300">Lv.{g.level}</div>
+                          <div className="text-[11px] text-stone-400">Hari ke-{g.day}</div>
+                        </td>
+
+                        {/* Coins */}
+                        <td className="py-3 px-3 whitespace-nowrap font-bold text-stone-100 tabular-nums">
+                          {formatRupiah(g.coins)}
+                        </td>
+
+                        {/* Progress summary */}
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <div className="flex flex-wrap gap-1 text-[10px] font-bold">
+                            <span className="px-1.5 py-0.5 rounded bg-stone-800 text-stone-200">
+                              🌱 {g.unlockedPlots}/12
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-stone-800 text-stone-200">
+                              🐄 {g.animalCount}
+                            </span>
+                          </div>
+                        </td>
+
+                        {/* Device & Mode */}
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5 text-stone-200 font-semibold">
+                            {g.device === 'Mobile' ? (
+                              <Smartphone className="w-3.5 h-3.5 text-sky-400" />
+                            ) : g.device === 'Tablet' ? (
+                              <Tablet className="w-3.5 h-3.5 text-violet-400" />
+                            ) : g.device === 'Desktop' ? (
+                              <Monitor className="w-3.5 h-3.5 text-emerald-400" />
+                            ) : null}
+                            <span>{g.device}</span>
+                          </div>
+                          <div className="text-[10px] text-cyan-300/80">Mode Tamu (Lokal)</div>
+                        </td>
+
+                        {/* Last Seen & First Seen */}
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="font-bold text-stone-100">
+                            {formatRelativeTime(g.lastSeenAt, serverNow)}
+                          </div>
+                          <div className="text-[10px] text-stone-500">
+                            Masuk:{' '}
+                            {g.firstSeenAt
+                              ? new Date(g.firstSeenAt * 1000).toLocaleDateString('id-ID', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })
+                              : '-'}
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )
+                ) : filteredPlayers.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="py-10 text-center text-stone-500 font-semibold">
                       {loading

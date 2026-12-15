@@ -22,6 +22,7 @@ deployment:
     - /bin/cp cpanel-upload/api/config.example.php $DEPLOYPATH/api/
     - /bin/cp cpanel-upload/api/coop.php $DEPLOYPATH/api/
     - /bin/cp cpanel-upload/api/friends.php $DEPLOYPATH/api/
+    - /bin/cp cpanel-upload/api/guest_ping.php $DEPLOYPATH/api/
     - /bin/cp cpanel-upload/api/health.php $DEPLOYPATH/api/
     - /bin/cp cpanel-upload/api/save.php $DEPLOYPATH/api/
     - /bin/cp cpanel-upload/api/schema.sql $DEPLOYPATH/api/
