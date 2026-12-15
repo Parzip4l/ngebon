@@ -38,6 +38,7 @@ import {
   xpForLevel,
 } from '../game/catalog';
 import { formatHectares, formatRupiah } from '../game/format';
+import { computeWorkerHappiness } from '../game/npcDialogue';
 import { getAllQuestViews } from '../game/quests';
 import { useGameStore } from '../game/store';
 import {
@@ -1960,15 +1961,103 @@ export const ManagementModal: React.FC = () => {
             const hiredList = snap.staff ?? [];
             const totalPayroll = hiredList.reduce((acc, st) => acc + st.monthlySalary, 0);
             const builtHouses = hiredList.filter((st) => st.houseLevel > 0).length;
+            const totalRoles = Object.keys(STAFF_ROLES).length;
             const cal = getIndonesianCalendar(snap.day);
             const daysToPayday = Math.max(1, 31 - cal.dateOfMonth);
+            const happiness = computeWorkerHappiness(snap);
+            const feastCost = Math.max(1500, hiredList.length * 500);
+            const happyCardCls =
+              happiness.tone === 'great'
+                ? 'bg-emerald-950/45 border-emerald-400/40'
+                : happiness.tone === 'good'
+                  ? 'bg-sky-950/40 border-sky-400/35'
+                  : happiness.tone === 'warn'
+                    ? 'bg-amber-950/45 border-amber-400/45'
+                    : 'bg-rose-950/55 border-rose-400/55';
+            const happyBarCls =
+              happiness.tone === 'great'
+                ? 'from-emerald-400 to-lime-400'
+                : happiness.tone === 'good'
+                  ? 'from-sky-400 to-emerald-400'
+                  : happiness.tone === 'warn'
+                    ? 'from-amber-400 to-orange-400'
+                    : 'from-rose-500 to-red-400';
             return (
               <div className="space-y-4">
+                {/* Indeks Kebahagiaan Pekerja */}
+                <div className={`p-3.5 rounded-2xl border space-y-2.5 ${happyCardCls}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-10 h-10 rounded-xl bg-black/30 border border-white/10 flex items-center justify-center text-2xl shrink-0">
+                        {happiness.emoji}
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-extrabold uppercase tracking-wider text-stone-300">
+                          Indeks Kebahagiaan Pekerja
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xl font-black text-stone-100 tabular-nums">
+                            {happiness.score}%
+                          </span>
+                          <span className="text-xs font-extrabold text-amber-300">
+                            • {happiness.label}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => snap.throwStaffFeast()}
+                      className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-[11px] shadow transition shrink-0"
+                    >
+                      🎉 Syukuran &amp; Bonus Tim ({formatRupiah(feastCost)})
+                    </button>
+                  </div>
+
+                  <div className="h-2.5 rounded-full bg-stone-900/90 overflow-hidden border border-white/10">
+                    <div
+                      className={`h-full bg-gradient-to-r ${happyBarCls} transition-all duration-300`}
+                      style={{ width: `${happiness.score}%` }}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px]">
+                    <div className="px-2 py-1.5 rounded-lg bg-black/25 border border-white/10 flex justify-between">
+                      <span className="text-stone-400">💰 Moral Gaji</span>
+                      <span className="font-extrabold text-emerald-300">+{happiness.factors.moralePts}</span>
+                    </div>
+                    <div className="px-2 py-1.5 rounded-lg bg-black/25 border border-white/10 flex justify-between">
+                      <span className="text-stone-400">🏡 Rumah ({happiness.builtHouses})</span>
+                      <span className="font-extrabold text-sky-300">+{happiness.factors.housingPts}</span>
+                    </div>
+                    <div className="px-2 py-1.5 rounded-lg bg-black/25 border border-white/10 flex justify-between">
+                      <span className="text-stone-400">🕌 Fasilitas ({happiness.socialFacilities})</span>
+                      <span className="font-extrabold text-amber-300">+{happiness.factors.facilityPts}</span>
+                    </div>
+                    <div className="px-2 py-1.5 rounded-lg bg-black/25 border border-white/10 flex justify-between">
+                      <span className="text-stone-400">🔥 Keresahan</span>
+                      <span
+                        className={`font-extrabold ${
+                          happiness.factors.unrestPenalty < 0 ? 'text-rose-300' : 'text-emerald-300'
+                        }`}
+                      >
+                        {happiness.factors.unrestPenalty < 0
+                          ? happiness.factors.unrestPenalty
+                          : 'Aman'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-stone-200 leading-relaxed">
+                    ✨ {happiness.effectText}
+                  </p>
+                </div>
+
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <div className="p-3 rounded-xl bg-teal-500/15 border border-teal-400/30">
                     <div className="text-[10px] text-teal-200 font-bold uppercase">Pegawai Aktif</div>
                     <div className="text-lg font-black text-stone-100 mt-0.5">
-                      {hiredList.length} / 6
+                      {hiredList.length} / {totalRoles}
                     </div>
                   </div>
                   <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/30">

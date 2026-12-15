@@ -33,6 +33,7 @@ import {
   xpForLevel,
 } from '../game/catalog';
 import { formatRupiah } from '../game/format';
+import { computeWorkerHappiness } from '../game/npcDialogue';
 import { useGameStore } from '../game/store';
 import { AuthUser, ClimateAnomaly, SimSpeed, WeatherType } from '../game/types';
 
@@ -88,6 +89,10 @@ export const TopHud: React.FC<TopHudProps> = ({
   const calmCitizens = useGameStore((s) => s.calmCitizens);
   const setHiddenPromptOpen = useGameStore((s) => s.setHiddenPromptOpen);
   const visiting = useGameStore((s) => s.visiting);
+  const staff = useGameStore((s) => s.staff);
+  const placedBuildings = useGameStore((s) => s.placedBuildings);
+  const farmhouse = useGameStore((s) => s.farmhouse);
+  const iotUnlocked = useGameStore((s) => s.iotUnlocked);
 
   const [weatherOpen, setWeatherOpen] = useState(false);
   const [unrestOpen, setUnrestOpen] = useState(false);
@@ -163,6 +168,13 @@ export const TopHud: React.FC<TopHudProps> = ({
   const unrestLevel = Math.round(unrest?.level ?? 0);
   const unrestPhase = unrest?.phase ?? 'calm';
   const calmCost = Math.max(25000, Math.round(coins * 0.08));
+  const workerHappiness = computeWorkerHappiness({
+    staff,
+    placedBuildings,
+    farmhouse,
+    iotUnlocked,
+    unrest,
+  });
 
   const handleSecretUnrestTap = () => {
     const now = Date.now();
@@ -337,6 +349,31 @@ export const TopHud: React.FC<TopHudProps> = ({
               </div>
             )}
           </div>
+        )}
+
+        {/* Indeks Kebahagiaan Pekerja (klik untuk buka Panel Pegawai & Syukuran) */}
+        {!visiting && (
+          <button
+            type="button"
+            onClick={() => {
+              setUnrestOpen(false);
+              setWeatherOpen(false);
+              setActivePanel('staff');
+            }}
+            title={`Indeks Kebahagiaan Pekerja: ${workerHappiness.score}% (${workerHappiness.label}) — Klik untuk detail & Syukuran Tim`}
+            className={`flex items-center gap-1 backdrop-blur-md border rounded-xl px-2.5 py-2 [@media(max-height:520px)]:px-2 [@media(max-height:520px)]:py-1.5 text-xs [@media(max-height:520px)]:text-[10px] font-extrabold shadow-xl transition-all ${
+              workerHappiness.tone === 'great'
+                ? 'bg-emerald-950/85 border-emerald-400/45 text-emerald-200 hover:bg-emerald-900/85'
+                : workerHappiness.tone === 'good'
+                  ? 'bg-stone-950/85 border-sky-400/35 text-sky-200 hover:bg-stone-900'
+                  : workerHappiness.tone === 'warn'
+                    ? 'bg-amber-950/85 border-amber-400/50 text-amber-200 hover:bg-amber-900/85'
+                    : 'bg-rose-950/90 border-rose-400/60 text-rose-200 animate-pulse'
+            }`}
+          >
+            <span>{workerHappiness.emoji}</span>
+            <span className="tabular-nums">{workerHappiness.score}%</span>
+          </button>
         )}
 
         {readyCount > 0 && (

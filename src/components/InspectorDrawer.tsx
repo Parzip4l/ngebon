@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Droplets, Sparkles, Utensils, X } from 'lucide-react';
 import { UpgradeProgressCard } from './UpgradeProgressCard';
+import { soundEngine } from '../game/audio';
+import { buildDynamicNpcDialogue } from '../game/npcDialogue';
 import {
   ANIMALS,
   CROPS,
@@ -124,6 +126,12 @@ export const InspectorDrawer: React.FC = () => {
   const startProcessing = useGameStore((s) => s.startProcessing);
   const collectProcessing = useGameStore((s) => s.collectProcessing);
   const buyItem = useGameStore((s) => s.buyItem);
+  const getStorageUsage = useGameStore((s) => s.getStorageUsage);
+  const [npcChatTurn, setNpcChatTurn] = useState(0);
+
+  useEffect(() => {
+    setNpcChatTurn(0);
+  }, [selected]);
 
   if (!selected) return null;
 
@@ -1476,140 +1484,22 @@ export const InspectorDrawer: React.FC = () => {
         );
       })()}
 
-      {/* 10. KARTU INFORMASI NPC NUSANTARA (dinamis sesuai suasana: Tenang / Resah / Demo / Kerusuhan / Cuaca!) */}
+      {/* 10. KARTU INFORMASI NPC NUSANTARA (100% dinamis sesuai kondisi kebun, pasar, kontrak, cuaca, kebahagiaan & kerusuhan!) */}
       {selected.kind === 'npc' && (() => {
         const npc = selected.npc;
-        const phase = !visiting ? (unrest?.phase ?? 'calm') : 'calm';
-        const isRiot = phase === 'riot' || phase === 'bankrupt';
-        const isProtest = phase === 'protest';
-        const isTense = phase === 'calm' && (unrest?.level ?? 0) >= 35;
-        const isKomplek = npc.id.startsWith('komplek_');
-
-        const riotByRole: Record<string, { quote: string; status: string }> = {
-          peternak: {
-            quote: 'Kami peras keringat urus kandang tiap hari tapi Bos malah bikin gaduh! Turunkan Bos!! 🔥',
-            status: '🔥 Ikut mengepung & merusak area kandang!',
-          },
-          pekerja_pabrik: {
-            quote: 'Mesin pabrik dimatikan! Gaji gak adil, bakar pabrik & gudang sekarang juga!! 🔥',
-            status: '🔥 Memimpin barisan buruh membakar aset pabrik!',
-          },
-          penjaga_warung: {
-            quote: isKomplek
-              ? 'Warga komplek udah gak tahan lagi! Semua ikut turun ke jalan, tutup gerbang!! 🔥'
-              : 'Warung tutup total! Ekonomi desa hancur gara-gara keributan Bos! Warga sudah murka!!',
-            status: '🔥 Menutup warung & ikut berteriak di barisan massa!',
-          },
-          supir_truk: {
-            quote: 'Truk logistik dihadang massa dan dibakar di jalan! Gak ada pengiriman lagi hari ini!! 🚛🔥',
-            status: '🔥 Armada truk dihadang & dibakar massa!',
-          },
-          satpam: {
-            quote: isKomplek
-              ? 'Pos Ronda jebol Bos! Warga komplek semuanya mengamuk, saya gak sanggup menahan!! 🚨'
-              : 'Maaf Bos, jumlah massa terlalu banyak! Gerbang jebol, saya gak sanggup menahan mereka!! 🚨',
-            status: '🚨 Kewalahan menghadapi gelombang massa!',
-          },
-          eksekutif: {
-            quote: 'Bencana total Bos! Aset kebun & truk dibakar, investor kabur, kita bangkrut kalau dibiarkan!! 😱',
-            status: '😱 Panik menyelamatkan dokumen kantor!',
-          },
-          petugas_kopdes: {
-            quote: 'Koperasi & Dapur MBG ikut dikepung massa! Suasana di luar benar-benar kacau balau!! 🔥',
-            status: '🔥 Terjebak kepungan massa di sekitar dermaga!',
-          },
-          pemanen_sawit: {
-            quote: 'Kami sudah bawa obor dari blok sawit! Jangan harap panen CPO sebelum Bos tanggung jawab!! 🔥',
-            status: '🔥 Mengayunkan obor di barisan depan massa!',
-          },
-          warga: {
-            quote: isKomplek
-              ? 'Warga komplek udah gak tahan! Bakar truknya, kepung rumah Bos sampai turun!! 🔥📢'
-              : 'Bakar! Bakar! Bos serakah bikin resah satu desa! Saatnya warga bertindak!! 🔥📢',
-            status: isKomplek
-              ? '🔥 Menyerbu dari komplek ikut aksi kerusuhan!'
-              : '🔥 Mengepung & membakar aset di jalan utama!',
-          },
-        };
-
-        const protestByRole: Record<string, { quote: string; status: string }> = {
-          peternak: {
-            quote: 'Anak kandang kompak mogok kerja dulu Bos! Tolong dengerin aspirasi kami sebelum makin panas!',
-            status: '📢 Mogok kerja & ikut aksi protes warga',
-          },
-          pekerja_pabrik: {
-            quote: 'Pekerja pabrik udah ngumpul di luar! Jangan tunggu kerusuhan pecah baru bertindak, Bos!',
-            status: '📢 Berorasi menuntut keadilan gaji',
-          },
-          satpam: {
-            quote: 'Situasi siaga 1 Bos! Massa makin ramai di depan gerbang, tolong segera tenangkan warga!',
-            status: '⚠️ Berjaga ketat menghadapi aksi demo',
-          },
-          eksekutif: {
-            quote: 'Rumor buruk menyebar cepat Bos! Segera beri kompensasi atau aset kita terancam dijarah!',
-            status: '⚠️ Rapat darurat menangani aksi protes',
-          },
-          warga: {
-            quote: 'Warga desa & komplek turun protes! Kami minta penjelasan & kompensasi dari Bos sekarang!',
-            status: '📢 Turun ke jalan menyampaikan protes',
-          },
-        };
-
-        const tenseByRole: Record<string, { quote: string; status: string }> = {
-          satpam: {
-            quote: 'Lapor Bos, suasana desa mulai agak panas. Beberapa warga kasak-kusuk di pinggir jalan.',
-            status: '⚠️ Patroli ekstra memantau situasi desa',
-          },
-          eksekutif: {
-            quote: 'Hati-hati Bos, isu tidak sedap mulai beredar di kalangan pegawai. Sebaiknya segera diredam.',
-            status: '⚠️ Memantau sentimen & keresahan pegawai',
-          },
-          warga: {
-            quote: 'Katanya suasana kebun lagi kurang enak ya? Banyak pegawai bisik-bisik soal gaji nih…',
-            status: '💬 Kasak-kusuk membahas isu hangat desa',
-          },
-        };
-
-        let activeQuote = npc.quote;
-        let activeStatus = npc.status;
-        let moodBadge: { label: string; cls: string } | null = null;
-
-        if (isRiot) {
-          const hit = riotByRole[npc.role] ?? riotByRole.warga;
-          activeQuote = hit.quote;
-          activeStatus = hit.status;
-          moodBadge = {
-            label: phase === 'bankrupt' ? '💀 KEBUN HANGUS' : '🔥 KERUSUHAN',
-            cls: 'bg-rose-500/30 border-rose-400/60 text-rose-200 animate-pulse',
-          };
-        } else if (isProtest) {
-          const hit = protestByRole[npc.role] ?? {
-            quote: 'Kami ikut aksi protes bersama warga! Tolong cepat tenangkan suasana Bos sebelum pecah rusuh!',
-            status: '📢 Ikut berunjuk rasa bersama warga',
-          };
-          activeQuote = hit.quote;
-          activeStatus = hit.status;
-          moodBadge = {
-            label: '📢 DEMO WARGA',
-            cls: 'bg-orange-500/30 border-orange-400/60 text-orange-200',
-          };
-        } else if (isTense) {
-          const hit = tenseByRole[npc.role] ?? {
-            quote: 'Suasana kerja lagi agak tegang Bos… banyak yang bisik-bisik soal gaji & kebijakan baru.',
-            status: '⚠️ Gelisah mendengar isu di lingkungan kebun',
-          };
-          activeQuote = hit.quote;
-          activeStatus = hit.status;
-          moodBadge = {
-            label: '⚠️ MULAI RESAH',
-            cls: 'bg-amber-500/25 border-amber-400/50 text-amber-200',
-          };
-        } else if (weather === 'stormy') {
-          activeQuote = `${npc.quote} Hujan badai gede banget hari ini Bos, hati-hati petir!`;
-          activeStatus = `⛈️ Berteduh & waspada badai petir`;
-        } else if (weather === 'rainy') {
-          activeStatus = `🌧️ ${npc.status} (hujan deras)`;
-        }
+        const snapNow = useGameStore.getState();
+        const { used, capacity } = getStorageUsage();
+        const dyn = buildDynamicNpcDialogue(
+          npc,
+          snapNow,
+          used,
+          capacity,
+          Boolean(visiting),
+          npcChatTurn
+        );
+        const isRiot = dyn.moodTone === 'riot';
+        const isProtest = dyn.moodTone === 'protest';
+        const isTense = dyn.moodTone === 'tense';
 
         const headerBg = isRiot
           ? 'linear-gradient(135deg, rgba(185,28,28,0.65) 0%, rgba(28,25,23,0.95) 100%)'
@@ -1621,9 +1511,11 @@ export const InspectorDrawer: React.FC = () => {
           ? 'bg-rose-950/65 border-rose-400/50'
           : isProtest
             ? 'bg-orange-950/55 border-orange-400/45'
-            : isTense
+            : isTense || dyn.moodTone === 'warn'
               ? 'bg-amber-950/50 border-amber-400/40'
-              : 'bg-amber-500/10 border-amber-400/25';
+              : dyn.moodTone === 'good'
+                ? 'bg-emerald-950/45 border-emerald-400/35'
+                : 'bg-amber-500/10 border-amber-400/25';
 
         return (
           <>
@@ -1641,9 +1533,9 @@ export const InspectorDrawer: React.FC = () => {
                 <div className="min-w-0">
                   <div className="text-sm [@media(max-height:520px)]:text-xs font-extrabold text-stone-100 flex items-center gap-1.5 flex-wrap">
                     <span className="truncate">{npc.name}</span>
-                    {moodBadge && (
-                      <span className={`text-[9px] px-1.5 py-0.5 rounded border font-extrabold shrink-0 ${moodBadge.cls}`}>
-                        {moodBadge.label}
+                    {dyn.moodBadge && (
+                      <span className={`text-[9px] px-1.5 py-0.5 rounded border font-extrabold shrink-0 ${dyn.moodBadge.cls}`}>
+                        {dyn.moodBadge.label}
                       </span>
                     )}
                   </div>
@@ -1662,21 +1554,28 @@ export const InspectorDrawer: React.FC = () => {
             </div>
 
             <div className="p-4 [@media(max-height:520px)]:p-3 overflow-y-auto space-y-3 [@media(max-height:520px)]:space-y-2 flex-1 min-h-0">
-              {/* Dialog Kutipan Nusantara (berubah sesuai situasi kerusuhan/demo/tenang!) */}
+              {/* Dialog Dinamis Kontekstual */}
               <div className={`p-3 rounded-xl border relative ${quoteBoxCls}`}>
-                <div
-                  className={`text-[10px] font-extrabold uppercase tracking-wider mb-1 ${
-                    isRiot ? 'text-rose-300' : isProtest ? 'text-orange-300' : 'text-amber-300'
-                  }`}
-                >
-                  {isRiot
-                    ? `🔥 Teriakan ${npc.name}`
-                    : isProtest
-                      ? `📢 Tuntutan ${npc.name}`
-                      : `💬 Pesan dari ${npc.name}`}
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <div
+                    className={`text-[10px] font-extrabold uppercase tracking-wider truncate ${
+                      isRiot
+                        ? 'text-rose-300'
+                        : isProtest
+                          ? 'text-orange-300'
+                          : dyn.moodTone === 'good'
+                            ? 'text-emerald-300'
+                            : 'text-amber-300'
+                    }`}
+                  >
+                    {dyn.greetingTag}
+                  </div>
+                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-black/30 text-stone-300 font-bold shrink-0">
+                    {dyn.contextTag}
+                  </span>
                 </div>
                 <p className="text-xs text-stone-100 italic leading-relaxed">
-                  &ldquo;{activeQuote}&rdquo;
+                  &ldquo;{dyn.quote}&rdquo;
                 </p>
               </div>
 
@@ -1691,15 +1590,27 @@ export const InspectorDrawer: React.FC = () => {
                   <div className="text-[10px] text-stone-400 font-semibold">⚡ Status Aktivitas</div>
                   <div
                     className={`text-xs font-bold mt-0.5 flex items-center gap-1.5 ${
-                      isRiot ? 'text-rose-300' : isProtest ? 'text-orange-300' : isTense ? 'text-amber-300' : 'text-emerald-300'
+                      isRiot
+                        ? 'text-rose-300'
+                        : isProtest
+                          ? 'text-orange-300'
+                          : isTense || dyn.moodTone === 'warn'
+                            ? 'text-amber-300'
+                            : 'text-emerald-300'
                     }`}
                   >
                     <span
                       className={`w-2 h-2 rounded-full animate-pulse inline-block ${
-                        isRiot ? 'bg-rose-500' : isProtest ? 'bg-orange-400' : isTense ? 'bg-amber-400' : 'bg-emerald-400'
+                        isRiot
+                          ? 'bg-rose-500'
+                          : isProtest
+                            ? 'bg-orange-400'
+                            : isTense || dyn.moodTone === 'warn'
+                              ? 'bg-amber-400'
+                              : 'bg-emerald-400'
                       }`}
                     />
-                    {activeStatus}
+                    {dyn.status}
                   </div>
                 </div>
 
@@ -1716,24 +1627,48 @@ export const InspectorDrawer: React.FC = () => {
                   🔥 Massa Sedang Mengamuk — Tidak Bisa Disapa!
                 </div>
               ) : isProtest || isTense ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    calmCitizens();
-                    setSelected(null);
-                  }}
-                  className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-extrabold text-xs shadow transition-colors"
-                >
-                  🕊️ Tenangkan Massa &amp; Redam Keresahan
-                </button>
+                <div className="grid grid-cols-1 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      calmCitizens();
+                      setSelected(null);
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-extrabold text-xs shadow transition-colors"
+                  >
+                    🕊️ Tenangkan Massa &amp; Redam Keresahan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      setNpcChatTurn((n) => n + 1);
+                    }}
+                    className="w-full py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-stone-200 font-bold text-[11px] transition-colors"
+                  >
+                    💬 Dengar Keluhan Lainnya
+                  </button>
+                </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => greetNpc(npc)}
-                  className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-xs shadow transition-colors"
-                >
-                  👋 Sapa & Semangati {npc.name} (+5 XP)
-                </button>
+                <div className="grid grid-cols-1 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playSfx('click');
+                      setNpcChatTurn((n) => n + 1);
+                    }}
+                    className="w-full py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-stone-100 font-bold text-xs transition-colors"
+                  >
+                    💬 Tanya Kabar Lain
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => greetNpc(npc)}
+                    className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-xs shadow transition-colors"
+                  >
+                    👋 Sapa &amp; Semangati {npc.name} (+5 XP)
+                  </button>
+                </div>
               )}
             </div>
           </>

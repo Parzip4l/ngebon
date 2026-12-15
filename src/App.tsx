@@ -579,23 +579,25 @@ export const App: React.FC = () => {
         onOpenSuperadmin={user?.isSuperadmin ? openSuperadminPage : undefined}
       />
 
-      {/* Toast notifications (always below modals so they never cover modal text!) */}
-      <div className="pointer-events-none fixed bottom-20 [@media(max-height:520px)]:bottom-14 left-1/2 -translate-x-1/2 z-[45] flex flex-col items-center gap-1 w-[86vw] max-w-sm">
-        {toasts.slice(-2).map((t) => (
-          <div
-            key={t.id}
-            className={`px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold shadow-xl border backdrop-blur-md ${
-              t.tone === 'success'
-                ? 'bg-emerald-950/90 border-emerald-400/50 text-emerald-100'
-                : t.tone === 'warn'
-                  ? 'bg-amber-950/90 border-amber-400/50 text-amber-100'
-                  : 'bg-stone-950/90 border-white/15 text-stone-100'
-            }`}
-          >
-            {t.text}
-          </div>
-        ))}
-      </div>
+      {/* Ultra-slim single-line top toast pill (never blocks mobile bottom controls or farm center) */}
+      {toasts.length > 0 && (
+        <div className="pointer-events-none fixed top-[62px] [@media(max-height:520px)]:top-[44px] left-1/2 -translate-x-1/2 z-[45] max-w-[78vw] sm:max-w-md flex justify-center">
+          {toasts.slice(-1).map((t) => (
+            <div
+              key={t.id}
+              className={`px-3 py-1 [@media(max-height:520px)]:px-2.5 [@media(max-height:520px)]:py-0.5 rounded-full text-[11px] [@media(max-height:520px)]:text-[10px] font-bold shadow-lg border backdrop-blur-md truncate max-w-full ${
+                t.tone === 'success'
+                  ? 'bg-emerald-950/90 border-emerald-400/45 text-emerald-100'
+                  : t.tone === 'warn'
+                    ? 'bg-amber-950/90 border-amber-400/45 text-amber-100'
+                    : 'bg-stone-950/90 border-white/15 text-stone-100'
+              }`}
+            >
+              {t.text}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

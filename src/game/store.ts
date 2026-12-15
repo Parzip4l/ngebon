@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { soundEngine } from './audio';
+import { buildDynamicNpcDialogue, computeWorkerHappiness } from './npcDialogue';
 import {
   ANIMAL_NAMES,
   ANIMALS,
@@ -225,6 +226,7 @@ interface GameStore extends GameSnapshot {
   hireStaff: (role: StaffRoleId) => void;
   fireStaff: (staffId: string) => void;
   giveHousingBonus: (staffId: string) => void;
+  throwStaffFeast: () => void;
   unlockIotTech: (techId: IotTechId) => void;
   setActivePanel: (panel: ActivePanel) => void;
   setFarmName: (name: string) => void;
@@ -601,6 +603,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const s = get();
     const now = Date.now();
     const canGainXp = now - s.lastNpcGreetAt >= 8000;
+    const { used, capacity } = s.getStorageUsage();
+    const dyn = buildDynamicNpcDialogue(
+      npc,
+      s,
+      used,
+      capacity,
+      Boolean(s.visiting),
+      Math.floor(now / 1500) % 7
+    );
+    const shortQuote =
+      dyn.quote.length > 72 ? `${dyn.quote.slice(0, 69).trimEnd()}…` : dyn.quote;
     if (canGainXp) {
       const { level, xp, levelBonusCoins, levelBonusItems } = addXpState(
         s.level,
@@ -612,18 +625,23 @@ export const useGameStore = create<GameStore>((set, get) => ({
       for (const bi of levelBonusItems) {
         inv = adjustInv(inv, bi.itemId, bi.qty);
       }
+      const boostedStaff = (s.staff ?? []).map((st) => ({
+        ...st,
+        morale: Math.min(100, (st.morale ?? 80) + 1),
+      }));
       set({
         level,
         xp,
         coins: s.coins + levelBonusCoins,
         inventory: inv,
+        staff: boostedStaff,
         lastNpcGreetAt: now,
         dirty: true,
       });
-      s.pushToast(`${npc.emoji} ${npc.name}: "${npc.quote}" (+5 XP)`, 'success');
+      s.pushToast(`${npc.emoji} ${npc.name}: "${shortQuote}" (+5 XP)`, 'success');
       soundEngine.playSfx('greet');
     } else {
-      s.pushToast(`${npc.emoji} ${npc.name}: "${npc.quote}"`, 'info');
+      s.pushToast(`${npc.emoji} ${npc.name}: "${shortQuote}"`, 'info');
       soundEngine.playSfx('click');
     }
   },
@@ -728,6 +746,50 @@ export const useGameStore = create<GameStore>((set, get) => ({
     soundEngine.playSfx('upgrade');
     s.pushToast(
       `🏡 ${target.name} langsung ${nextLvl === 1 ? 'membangun Rumah Pegawai (Lv.1)' : `meng-upgrade rumahnya ke Lv.${nextLvl}`} di Kampung Pegawai!`,
+      'success'
+    );
+  },
+
+  throwStaffFeast: () => {
+    const s = get();
+    if (s.visiting) {
+      s.pushToast('Tidak bisa menggelar syukuran di kebun teman!', 'warn');
+      return;
+    }
+    const staffList = s.staff ?? [];
+    const cost = Math.max(1500, staffList.length * 500);
+    if (s.coins < cost) {
+      s.pushToast(`Koin kurang! Syukuran & Bonus Tim butuh ${formatRupiah(cost)}.`, 'warn');
+      soundEngine.playSfx('error');
+      return;
+    }
+    const nextStaff = staffList.map((st) => ({
+      ...st,
+      morale: Math.min(100, (st.morale ?? 80) + 16),
+      houseSavings: st.houseLevel < 3 ? Math.min(100, st.houseSavings + 8) : st.houseSavings,
+    }));
+    const curUnrest = s.unrest ?? DEFAULT_UNREST;
+    const nextUnrest =
+      curUnrest.phase === 'calm'
+        ? { ...curUnrest, level: Math.max(0, Math.round(curUnrest.level - 12)) }
+        : curUnrest;
+    set({
+      coins: s.coins - cost,
+      staff: nextStaff,
+      unrest: nextUnrest,
+      finance: mergeFinance(s.finance, { buildExp: cost }),
+      dirty: true,
+    });
+    const afterHappiness = computeWorkerHappiness({
+      staff: nextStaff,
+      placedBuildings: s.placedBuildings,
+      farmhouse: s.farmhouse,
+      iotUnlocked: s.iotUnlocked,
+      unrest: nextUnrest,
+    });
+    soundEngine.playSfx('greet');
+    s.pushToast(
+      `🎉 Syukuran & Bonus Tim sukses! Kebahagiaan Pekerja naik jadi ${afterHappiness.score}% (${afterHappiness.emoji})`,
       'success'
     );
   },
@@ -963,10 +1025,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   pushToast: (text, tone = 'info') => {
     const id = makeUid('toast');
-    set((s) => ({ toasts: [...s.toasts.slice(-3), { id, text, tone }] }));
+    set((s) => ({ toasts: [...s.toasts.slice(-1), { id, text, tone }] }));
     window.setTimeout(() => {
       get().dismissToast(id);
-    }, 3600);
+    }, 2400);
   },
 
   dismissToast: (id) =>
@@ -2494,9 +2556,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
           }
         }
         if (workedIds.size > 0) {
+          const workerHappyScore = computeWorkerHappiness(state).score;
+          const happySavingsGain = workerHappyScore >= 80 ? 18 : workerHappyScore < 45 ? 10 : 14;
           nextStaff = nextStaff.map((st) => {
             if (!workedIds.has(st.id)) return st;
-            const nextSav = st.houseSavings + 14;
+            const nextSav = st.houseSavings + happySavingsGain;
             if (nextSav >= 100 && st.houseLevel < 3) {
               const nl = (st.houseLevel + 1) as 1 | 2 | 3;
               payrollToasts.push({
