@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, KeyRound, LogOut, Save, X } from 'lucide-react';
+import { Download, KeyRound, LogOut, Save, ShieldCheck, X } from 'lucide-react';
 import { formatRupiah } from '../game/format';
 import { useGameStore } from '../game/store';
 import { AuthUser } from '../game/types';
@@ -19,6 +19,7 @@ interface AuthModalProps {
   onAuthSuccess: (user: AuthUser, hasCloudSave: boolean) => void;
   onLogoutSuccess: () => void;
   onManualSave: () => void;
+  onOpenSuperadmin?: () => void;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -28,6 +29,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onAuthSuccess,
   onLogoutSuccess,
   onManualSave,
+  onOpenSuperadmin,
 }) => {
   const activePanel = useGameStore((s) => s.activePanel);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
@@ -180,9 +182,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           {user ? (
             <div className="space-y-4">
               <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 space-y-1.5 text-xs">
-                <div className="flex justify-between">
+                <div className="flex justify-between items-center">
                   <span className="text-stone-400">Username</span>
-                  <span className="font-bold text-stone-100">{user.username}</span>
+                  <span className="font-bold text-stone-100 flex items-center gap-1.5">
+                    {user.username}
+                    {user.isSuperadmin && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-[9px] font-extrabold text-emerald-300">
+                        SUPERADMIN
+                      </span>
+                    )}
+                  </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-stone-400">Total Pendapatan</span>
@@ -205,6 +214,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <span className="font-bold text-stone-100">{stats.itemsProcessed}</span>
                 </div>
               </div>
+
+              {user.isSuperadmin && onOpenSuperadmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActivePanel(null);
+                    onOpenSuperadmin();
+                  }}
+                  className="w-full py-2.5 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-emerald-200 font-extrabold text-xs flex items-center justify-center gap-2 transition-colors"
+                >
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  Buka Dashboard Superadmin Monitoring
+                </button>
+              )}
 
               {/* Update Recovery PIN/Word */}
               <form

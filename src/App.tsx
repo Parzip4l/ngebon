@@ -327,6 +327,7 @@ export const App: React.FC = () => {
           store.resetFarm();
         }}
         onManualSave={() => void performSave(false)}
+        onOpenSuperadmin={user?.isSuperadmin ? openSuperadminPage : undefined}
       />
 
       {/* Toast notifications (always below modals so they never cover modal text!) */}

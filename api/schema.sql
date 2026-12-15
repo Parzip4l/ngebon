@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash VARCHAR(255) NOT NULL,
   recovery_hash VARCHAR(255) NULL,
   farm_name VARCHAR(80) NOT NULL DEFAULT 'Kebun Nusantara',
+  role VARCHAR(20) NOT NULL DEFAULT 'player',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

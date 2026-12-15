@@ -44,10 +44,19 @@ if ($action === 'register' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $hash = password_hash($password, PASSWORD_DEFAULT);
     $recHash = password_hash(strtolower($recoveryCode), PASSWORD_DEFAULT);
-    $ins = $pdo->prepare(
-        'INSERT INTO users (username, password_hash, recovery_hash, farm_name) VALUES (:u, :h, :rh, :f)'
-    );
-    $ins->execute([':u' => $username, ':h' => $hash, ':rh' => $recHash, ':f' => $farmName]);
+    $hasRoleCol = ensure_user_role_column($pdo);
+    $assignedRole = is_superadmin_username($username) ? 'superadmin' : 'player';
+    if ($hasRoleCol) {
+        $ins = $pdo->prepare(
+            'INSERT INTO users (username, password_hash, recovery_hash, farm_name, role) VALUES (:u, :h, :rh, :f, :r)'
+        );
+        $ins->execute([':u' => $username, ':h' => $hash, ':rh' => $recHash, ':f' => $farmName, ':r' => $assignedRole]);
+    } else {
+        $ins = $pdo->prepare(
+            'INSERT INTO users (username, password_hash, recovery_hash, farm_name) VALUES (:u, :h, :rh, :f)'
+        );
+        $ins->execute([':u' => $username, ':h' => $hash, ':rh' => $recHash, ':f' => $farmName]);
+    }
     $userId = (int)$pdo->lastInsertId();
 
     $token = bin2hex(random_bytes(32));
@@ -65,7 +74,8 @@ if ($action === 'register' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             'id' => $userId,
             'username' => $username,
             'farmName' => $farmName,
-            'isSuperadmin' => is_superadmin_username($username),
+            'role' => $assignedRole,
+            'isSuperadmin' => $assignedRole === 'superadmin',
         ],
         'save' => null,
     ], 201);
@@ -76,8 +86,10 @@ if ($action === 'login' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $username = trim((string)($body['username'] ?? ''));
     $password = (string)($body['password'] ?? '');
 
+    $hasRoleCol = ensure_user_role_column($pdo);
+    $roleSelect = $hasRoleCol ? ', role' : '';
     $stmt = $pdo->prepare(
-        'SELECT id, username, password_hash, farm_name FROM users WHERE LOWER(username) = LOWER(:u) LIMIT 1'
+        "SELECT id, username, password_hash, farm_name{$roleSelect} FROM users WHERE LOWER(username) = LOWER(:u) LIMIT 1"
     );
     $stmt->execute([':u' => $username]);
     $row = $stmt->fetch();
@@ -97,6 +109,8 @@ if ($action === 'login' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $save = load_user_save($pdo, $userId);
     $uname = (string)$row['username'];
+    $role = isset($row['role']) ? (string)$row['role'] : (is_superadmin_username($uname) ? 'superadmin' : 'player');
+    $isSuper = is_user_superadmin($uname, $role);
 
     json_response([
         'ok' => true,
@@ -105,7 +119,8 @@ if ($action === 'login' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             'id' => $userId,
             'username' => $uname,
             'farmName' => (string)$row['farm_name'],
-            'isSuperadmin' => is_superadmin_username($uname),
+            'role' => $isSuper ? 'superadmin' : $role,
+            'isSuperadmin' => $isSuper,
         ],
         'save' => $save,
     ]);
@@ -120,6 +135,7 @@ if ($action === 'me' && $_SERVER['REQUEST_METHOD'] === 'GET') {
             'id' => $user['id'],
             'username' => $user['username'],
             'farmName' => $user['farmName'],
+            'role' => $user['role'] ?? 'player',
             'isSuperadmin' => (bool)$user['isSuperadmin'],
         ],
         'save' => $save,

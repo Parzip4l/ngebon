@@ -698,5 +698,6 @@ export interface AuthUser {
   id: number;
   username: string;
   farmName: string;
+  role?: 'player' | 'superadmin' | string;
   isSuperadmin?: boolean;
 }

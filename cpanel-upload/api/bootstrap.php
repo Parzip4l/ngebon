@@ -102,6 +102,7 @@ function init_sqlite_schema(PDO $pdo): void {
             password_hash TEXT NOT NULL,
             recovery_hash TEXT NULL,
             farm_name TEXT NOT NULL DEFAULT 'Kebun Nusantara',
+            role TEXT NOT NULL DEFAULT 'player',
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
         CREATE TABLE IF NOT EXISTS sessions (
@@ -174,18 +175,25 @@ function init_sqlite_schema(PDO $pdo): void {
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
         );
     ");
-    // Safe migration for existing SQLite databases missing recovery_hash
+    // Safe migration for existing SQLite databases missing recovery_hash or role
     $cols = $pdo->query("PRAGMA table_info(users)")->fetchAll();
     $hasRec = false;
+    $hasRole = false;
     foreach ($cols as $c) {
         if (($c['name'] ?? '') === 'recovery_hash') {
             $hasRec = true;
-            break;
+        }
+        if (($c['name'] ?? '') === 'role') {
+            $hasRole = true;
         }
     }
     if (!$hasRec) {
         $pdo->exec("ALTER TABLE users ADD COLUMN recovery_hash TEXT NULL");
     }
+    if (!$hasRole) {
+        $pdo->exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'player'");
+    }
+    $pdo->exec("UPDATE users SET role = 'superadmin' WHERE LOWER(username) = 'sobirin' AND role != 'superadmin'");
 }
 
 function is_superadmin_username(string $username): bool {
@@ -204,6 +212,37 @@ function is_superadmin_username(string $username): bool {
         }
     }
     return false;
+}
+
+function ensure_user_role_column(PDO $pdo): bool {
+    global $CONFIG;
+    static $ready = null;
+    if ($ready !== null) {
+        return $ready;
+    }
+    $driver = $CONFIG['driver'] ?? 'mysql';
+    if ($driver === 'sqlite') {
+        $ready = true;
+        return true;
+    }
+    try {
+        $col = $pdo->query("SHOW COLUMNS FROM users LIKE 'role'")->fetch();
+        if (!$col) {
+            $pdo->exec("ALTER TABLE users ADD COLUMN role VARCHAR(20) NOT NULL DEFAULT 'player' AFTER farm_name");
+        }
+        $pdo->exec("UPDATE users SET role = 'superadmin' WHERE LOWER(username) = 'sobirin' AND role != 'superadmin'");
+        $ready = true;
+    } catch (Throwable $e) {
+        $ready = false;
+    }
+    return $ready;
+}
+
+function is_user_superadmin(string $username, ?string $role = null): bool {
+    if ($role !== null && strtolower(trim($role)) === 'superadmin') {
+        return true;
+    }
+    return is_superadmin_username($username);
 }
 
 function ensure_presence_table(PDO $pdo): bool {
@@ -275,12 +314,14 @@ function require_auth_user(PDO $pdo): array {
     if (!$token) {
         json_response(['ok' => false, 'error' => 'Belum login.'], 401);
     }
+    $hasRoleCol = ensure_user_role_column($pdo);
+    $roleSelect = $hasRoleCol ? ', u.role' : '';
     $stmt = $pdo->prepare(
-        'SELECT u.id, u.username, u.farm_name, s.expires_at
+        "SELECT u.id, u.username, u.farm_name{$roleSelect}, s.expires_at
          FROM sessions s
          INNER JOIN users u ON u.id = s.user_id
          WHERE s.token = :token
-         LIMIT 1'
+         LIMIT 1"
     );
     $stmt->execute([':token' => $token]);
     $row = $stmt->fetch();
@@ -294,6 +335,8 @@ function require_auth_user(PDO $pdo): array {
     }
     $uid = (int)$row['id'];
     $uname = (string)$row['username'];
+    $role = isset($row['role']) ? (string)$row['role'] : (is_superadmin_username($uname) ? 'superadmin' : 'player');
+    $isSuper = is_user_superadmin($uname, $role);
     $script = basename((string)($_SERVER['SCRIPT_NAME'] ?? 'api'), '.php');
     $subAct = (string)($_GET['action'] ?? '');
     $presenceLabel = $subAct !== '' ? "{$script}:{$subAct}" : $script;
@@ -303,7 +346,8 @@ function require_auth_user(PDO $pdo): array {
         'id' => $uid,
         'username' => $uname,
         'farmName' => (string)$row['farm_name'],
-        'isSuperadmin' => is_superadmin_username($uname),
+        'role' => $isSuper ? 'superadmin' : $role,
+        'isSuperadmin' => $isSuper,
         'token' => $token,
     ];
 }

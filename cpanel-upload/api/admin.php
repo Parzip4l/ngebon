@@ -103,13 +103,15 @@ if ($action === 'overview' && $_SERVER['REQUEST_METHOD'] === 'GET') {
     }
 
     // Ambil seluruh user + save-nya
+    $hasRoleCol = ensure_user_role_column($pdo);
+    $roleSelect = $hasRoleCol ? ', u.role' : '';
     $uRows = $pdo->query(
-        'SELECT u.id, u.username, u.farm_name, u.created_at,
+        "SELECT u.id, u.username, u.farm_name{$roleSelect}, u.created_at,
                 fs.farm_name AS save_farm_name, fs.coins, fs.level, fs.day,
                 fs.state_json, fs.updated_at AS save_updated_at
          FROM users u
          LEFT JOIN farm_saves fs ON fs.user_id = u.id
-         ORDER BY u.id DESC'
+         ORDER BY u.id DESC"
     )->fetchAll();
 
     // Siapkan bucket pendaftaran 7 hari terakhir (dari 6 hari lalu sampai hari ini)
@@ -259,7 +261,7 @@ if ($action === 'overview' && $_SERVER['REQUEST_METHOD'] === 'GET') {
         $players[] = [
             'id' => $uid,
             'username' => $uname,
-            'isSuperadmin' => is_superadmin_username($uname),
+            'isSuperadmin' => is_user_superadmin($uname, isset($row['role']) ? (string)$row['role'] : null),
             'farmName' => (string)($row['save_farm_name'] ?: $row['farm_name']),
             'level' => $level,
             'coins' => $coins,
