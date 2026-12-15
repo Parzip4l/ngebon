@@ -4405,22 +4405,55 @@ export function createCustomBuildingMesh(
       g.add(silo, cap);
     }
 
-    // Live decorative animals inside the extra pen!
+    // Live animated animals inside the extra pen (roam, hop, graze & peck inside fenced yard!)
     const sp: AnimalSpecies = isCow ? 'cow' : isGoat ? 'goat' : 'chicken';
+    const minX = -1.22;
+    const maxX = isGoat ? 0.92 : 1.22;
+    const minZ = isCow ? 0.42 : 0.28;
+    const maxZ = isCow ? 1.32 : 0.92;
     const positions: [number, number, number][] = isCow
-      ? [
-          [-0.95, 0.72, 0.4],
-          [0.65, 0.85, -0.5],
-        ]
-      : [
-          [-1.05, 0.55, 0.3],
-          [0.05, 0.68, -0.4],
-          [1.02, 0.5, 0.8],
-        ];
-    positions.forEach(([ax, az, ry]) => {
+      ? level >= 2
+        ? [
+            [-0.92, 0.72, 0.4],
+            [0.05, 1.12, -0.3],
+            [0.92, 0.76, -0.8],
+          ]
+        : [
+            [-0.85, 0.78, 0.4],
+            [0.75, 0.95, -0.6],
+          ]
+      : level >= 3
+        ? [
+            [-1.02, 0.48, 0.3],
+            [-0.32, 0.78, -0.4],
+            [0.36, 0.46, 0.9],
+            [0.82, 0.76, -1.1],
+          ]
+        : [
+            [-0.98, 0.54, 0.3],
+            [-0.02, 0.74, -0.4],
+            [0.78, 0.5, 0.8],
+          ];
+    positions.forEach(([ax, az, ry], idx) => {
       const ani = createAnimalMesh(sp);
+      ani.name = `extraAnimal_${idx}`;
       ani.position.set(ax, 0.14, az);
       ani.rotation.y = ry;
+      ani.userData.extraAnimal = {
+        species: sp,
+        minX,
+        maxX,
+        minZ,
+        maxZ,
+        x: ax,
+        z: az,
+        tx: ax,
+        tz: az,
+        rot: ry,
+        waitTimer: 0.4 + idx * 0.7,
+        phase: idx * 2.1 + Math.random() * 3,
+        speed: sp === 'chicken' ? 0.72 : sp === 'goat' ? 0.58 : 0.38,
+      };
       g.add(ani);
     });
 

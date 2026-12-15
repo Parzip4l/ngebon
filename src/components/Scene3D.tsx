@@ -5191,6 +5191,80 @@ export const Scene3D: React.FC = () => {
         }
       });
 
+      // === LIVE 3D ANIMASI HEWAN DI KANDANG TAMBAHAN (Ayam+, Kambing+ & Sapi+) ===
+      const extraAniDt = state.speed === 0 ? 0 : Math.min(0.06, dtFrame) * Math.min(2.2, state.speed);
+      customVisualMap.forEach((vis) => {
+        if (
+          vis.kind !== 'extra_chicken_coop' &&
+          vis.kind !== 'extra_goat_pen' &&
+          vis.kind !== 'extra_cow_barn'
+        ) {
+          return;
+        }
+        for (let ai = 0; ai < 4; ai++) {
+          const ani = vis.holder.getObjectByName(`extraAnimal_${ai}`);
+          if (!ani || !ani.userData?.extraAnimal) continue;
+          const st = ani.userData.extraAnimal as {
+            species: AnimalSpecies;
+            minX: number;
+            maxX: number;
+            minZ: number;
+            maxZ: number;
+            x: number;
+            z: number;
+            tx: number;
+            tz: number;
+            rot: number;
+            waitTimer: number;
+            phase: number;
+            speed: number;
+          };
+          if (extraAniDt <= 0) continue;
+
+          if (st.waitTimer > 0) {
+            st.waitTimer -= extraAniDt;
+            // Cute idle pecking (chicken) or grazing head-dip (goat/cow)!
+            const peckFreq = st.species === 'chicken' ? 8.5 : st.species === 'goat' ? 3.8 : 2.6;
+            const dipWave = Math.max(0, Math.sin(t * peckFreq + st.phase));
+            ani.rotation.x = THREE.MathUtils.lerp(
+              ani.rotation.x,
+              dipWave * (st.species === 'chicken' ? 0.28 : 0.16),
+              0.22
+            );
+            ani.position.set(st.x, 0.14, st.z);
+            ani.rotation.y = st.rot;
+            if (st.waitTimer <= 0) {
+              st.tx = st.minX + Math.random() * (st.maxX - st.minX);
+              st.tz = st.minZ + Math.random() * (st.maxZ - st.minZ);
+            }
+          } else {
+            const dx = st.tx - st.x;
+            const dz = st.tz - st.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist > 0.08) {
+              const step = Math.min(dist, st.speed * extraAniDt);
+              st.x += (dx / dist) * step;
+              st.z += (dz / dist) * step;
+              const heading = Math.atan2(dx, dz);
+              st.rot = shortestAngleLerp(st.rot, heading, 1 - Math.exp(-8 * dtFrame));
+              st.phase += extraAniDt * (st.species === 'chicken' ? 11.5 : st.species === 'goat' ? 7.8 : 5.2);
+              const hopAmp = st.species === 'chicken' ? 0.07 : st.species === 'goat' ? 0.05 : 0.025;
+              const hop = Math.abs(Math.sin(st.phase)) * hopAmp;
+              ani.position.set(st.x, 0.14 + hop, st.z);
+              ani.rotation.y = st.rot;
+              ani.rotation.x = THREE.MathUtils.lerp(ani.rotation.x, 0, 0.25);
+              ani.rotation.z = Math.sin(st.phase) * (st.species === 'chicken' ? 0.08 : 0.045);
+            } else {
+              st.waitTimer =
+                st.species === 'chicken'
+                  ? 0.9 + Math.random() * 1.8
+                  : 1.4 + Math.random() * 2.6;
+              ani.rotation.z = 0;
+            }
+          }
+        }
+      });
+
       // === LIVE 3D ANIMASI DAPUR SPPG MBG: CUCI OMPRENG & NAIKKAN OMPRENG KE MOBIL MBG! ===
       const mbgVan = deliveryVehicles.find((v) => v.style === 'box_truck');
       customVisualMap.forEach((vis) => {
