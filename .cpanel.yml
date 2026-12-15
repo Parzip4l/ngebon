@@ -1,8 +1,8 @@
 ---
 deployment:
   tasks:
-    # Sesuaikan DEPLOYPATH dengan folder domain di cPanel (contoh: /home/USERNAME_CPANEL/public_html)
-    - export DEPLOYPATH=/home/$USER/public_html
+    # Deploy otomatis langsung ke subdomain ngebon.rinablecreative.site
+    - export DEPLOYPATH=/home/$USER/public_html/ngebon.rinablecreative.site
     - /bin/mkdir -p $DEPLOYPATH/api
     # Salin frontend hasil build (index.html + .htaccess + assets/) ke public_html
     - /bin/cp cpanel-upload/index.html $DEPLOYPATH/
