@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import { soundEngine } from './audio';
-import { buildDynamicNpcDialogue, computeWorkerHappiness } from './npcDialogue';
+import {
+  buildDynamicNpcDialogue,
+  computeContractNegotiationPreview,
+  computeWorkerHappiness,
+} from './npcDialogue';
 import {
   ANIMAL_NAMES,
   ANIMALS,
@@ -93,6 +97,7 @@ import {
   BuildingLevel,
   BuildingUpgradeTask,
   ClimateAnomaly,
+  ContractNegotiationResult,
   CoopRoomInfo,
   CorporateContractId,
   CropId,
@@ -115,6 +120,7 @@ import {
   LevelUpModalData,
   LevelUpUnlockItem,
   MarketEventId,
+  NegotiationStance,
   NpcProfile,
   OuterParcelId,
   OuterParcelUsage,
@@ -371,6 +377,10 @@ interface GameStore extends GameSnapshot {
   // Otomasi Level Tinggi (Tanam Otomatis & TTD Kontrak Perusahaan Jual Otomatis Gudang)
   updateAutomation: (patch: Partial<AutomationConfig>) => void;
   signCorporateContract: (contractId: CorporateContractId) => void;
+  negotiateCorporateContract: (
+    contractId: CorporateContractId,
+    stance: NegotiationStance
+  ) => ContractNegotiationResult;
   cancelCorporateContract: (contractId: CorporateContractId) => void;
   runAutoSellContracts: (silentIfEmpty?: boolean) => void;
   autoPlantOnePlot: (plotId: number) => void;
@@ -2682,7 +2692,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
         };
         if (day >= curProg.dueDay) {
           automationChanged = true;
-          if (curProg.deliveredQty >= cDef.cycleTargetQty) {
+          const effTarget = curProg.negotiatedTargetQty ?? cDef.cycleTargetQty;
+          if (curProg.deliveredQty >= effTarget) {
             // SLA Target Met -> Bonus Prestasi!
             nextCoins += cDef.slaBonus;
             nextFinance = mergeFinance(nextFinance, { orderRev: cDef.slaBonus });
@@ -2694,10 +2705,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
               missedStreak: 0,
               fulfilledCount: curProg.fulfilledCount + 1,
               penaltyPaidTotal: curProg.penaltyPaidTotal,
+              negotiatedPriceBonus: curProg.negotiatedPriceBonus,
+              negotiatedTargetQty: curProg.negotiatedTargetQty,
             };
             survivingContracts.push(cid);
             payrollToasts.push({
-              text: `🏆 Target Kontrak ${cDef.companyName} terpenuhi (${curProg.deliveredQty}/${cDef.cycleTargetQty})! Bonus SLA +${formatRupiah(cDef.slaBonus)}!`,
+              text: `🏆 Target Kontrak ${cDef.companyName} terpenuhi (${curProg.deliveredQty}/${effTarget})! Bonus SLA +${formatRupiah(cDef.slaBonus)}!`,
               tone: 'success',
             });
             soundEngine.playSfx('coin');
@@ -2729,10 +2742,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
                 missedStreak: nextStreak,
                 fulfilledCount: curProg.fulfilledCount,
                 penaltyPaidTotal: curProg.penaltyPaidTotal + cDef.penaltyFee,
+                negotiatedPriceBonus: curProg.negotiatedPriceBonus,
+                negotiatedTargetQty: curProg.negotiatedTargetQty,
               };
               survivingContracts.push(cid);
               payrollToasts.push({
-                text: `⚠️ DENDA KONTRAK (SP1)! Target ${cDef.companyName} gagal (${curProg.deliveredQty}/${cDef.cycleTargetQty}) — Denda -${formatRupiah(cDef.penaltyFee)}!`,
+                text: `⚠️ DENDA KONTRAK (SP1)! Target ${cDef.companyName} gagal (${curProg.deliveredQty}/${effTarget}) — Denda -${formatRupiah(cDef.penaltyFee)}!`,
                 tone: 'warn',
               });
             }
@@ -4329,50 +4344,138 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   signCorporateContract: (contractId) => {
+    get().negotiateCorporateContract(contractId, 'safe');
+  },
+
+  negotiateCorporateContract: (contractId, stance) => {
     const s = get();
     const def = CORPORATE_CONTRACTS[contractId];
-    if (!def) return;
     const cur = s.automation ?? DEFAULT_AUTOMATION_CONFIG;
-    if (cur.signedContracts.includes(contractId)) return;
+    const preview = computeContractNegotiationPreview(contractId, stance, s);
+    if (!def || cur.signedContracts.includes(contractId)) {
+      return {
+        success: false,
+        contractId,
+        stance,
+        chancePct: preview.chancePct,
+        costPaid: 0,
+        message: 'Kontrak sudah aktif.',
+      };
+    }
     const hasLogistik = (s.staff ?? []).some((st) => st.role === 'logistik');
     if (s.level < def.minLevel) {
-      s.pushToast(`🔒 Kontrak ${def.companyName} butuh Level ${def.minLevel}!`, 'warn');
-      return;
+      const msg = `🔒 Kontrak ${def.companyName} butuh Level ${def.minLevel}!`;
+      s.pushToast(msg, 'warn');
+      return { success: false, contractId, stance, chancePct: preview.chancePct, costPaid: 0, message: msg };
     }
     if (!hasLogistik) {
-      s.pushToast('💼 Rekrut Koordinator Pasar & Kavling dulu di menu Pegawai untuk TTD kontrak!', 'warn');
-      return;
+      const msg = '💼 Rekrut Koordinator Pasar & Kavling dulu di menu Pegawai!';
+      s.pushToast(msg, 'warn');
+      return { success: false, contractId, stance, chancePct: preview.chancePct, costPaid: 0, message: msg };
+    }
+    if (preview.cooldownDaysLeft > 0) {
+      const msg = `⏳ ${def.companyName} masih evaluasi ulang. Coba nego lagi ${preview.cooldownDaysLeft} hari lagi!`;
+      s.pushToast(msg, 'warn');
+      soundEngine.playSfx('error');
+      return {
+        success: false,
+        contractId,
+        stance,
+        chancePct: preview.chancePct,
+        costPaid: 0,
+        cooldownDays: preview.cooldownDaysLeft,
+        message: msg,
+      };
     }
     if (s.coins < def.signFee) {
-      s.pushToast(`Koin kurang! Biaya materai & jaminan kontrak ${formatRupiah(def.signFee)}.`, 'warn');
-      return;
+      const msg = `Koin kurang! Siapkan minimal ${formatRupiah(def.signFee)} untuk biaya materai & jaminan kontrak.`;
+      s.pushToast(msg, 'warn');
+      soundEngine.playSfx('error');
+      return { success: false, contractId, stance, chancePct: preview.chancePct, costPaid: 0, message: msg };
     }
+
+    const roll = Math.random() * 100;
+    const dealSuccess = roll < preview.chancePct;
+
+    if (dealSuccess) {
+      const nextCooldowns = { ...(cur.contractCooldownUntil ?? {}) };
+      delete nextCooldowns[contractId];
+      set({
+        coins: s.coins - def.signFee,
+        finance: mergeFinance(s.finance, { buildExp: def.signFee }),
+        automation: {
+          ...DEFAULT_AUTOMATION_CONFIG,
+          ...cur,
+          autoSellEnabled: true,
+          signedContracts: [...cur.signedContracts, contractId],
+          contractCooldownUntil: nextCooldowns,
+          contractProgress: {
+            ...(cur.contractProgress ?? {}),
+            [contractId]: {
+              deliveredQty: 0,
+              dueDay: s.day + def.cycleDays,
+              missedStreak: 0,
+              fulfilledCount: 0,
+              penaltyPaidTotal: 0,
+              negotiatedPriceBonus: preview.effectivePriceBonus,
+              negotiatedTargetQty: preview.effectiveTargetQty,
+            },
+          },
+        },
+        dirty: true,
+      });
+      soundEngine.playSfx('coin');
+      const dealMsg =
+        stance === 'aggressive'
+          ? `🔥 DEAL NEGO KERAS! Direktur ${def.companyName} setuju harga +${Math.round(preview.effectivePriceBonus * 100)}% & target ringan ${preview.effectiveTargetQty} item/${def.cycleDays}h!`
+          : `🤝 DEAL! ${def.companyName} resmi teken kontrak (+${Math.round(preview.effectivePriceBonus * 100)}% harga • Target ${preview.effectiveTargetQty} item/${def.cycleDays}h)!`;
+      s.pushToast(dealMsg, 'success');
+      return {
+        success: true,
+        contractId,
+        stance,
+        chancePct: preview.chancePct,
+        costPaid: def.signFee,
+        effectivePriceBonus: preview.effectivePriceBonus,
+        effectiveTargetQty: preview.effectiveTargetQty,
+        message: dealMsg,
+      };
+    }
+
+    // GAGAL NEGO! Biaya proposal 20% hangus & masuk masa tunggu 2 hari!
+    const cooldownDays = 2;
+    const failReasons =
+      (s.unrest?.level ?? 0) >= 35
+        ? `Direktur ${def.companyName} menolak karena situasi kebun sedang resah!`
+        : stance === 'aggressive'
+          ? `Manajemen ${def.companyName} menilai permintaan harga Bos terlalu tinggi — negosiasi buntu!`
+          : `Komite pengadaan ${def.companyName} belum sepakat dengan proposal kebun kali ini!`;
+
     set({
-      coins: s.coins - def.signFee,
-      finance: mergeFinance(s.finance, { buildExp: def.signFee }),
+      coins: Math.max(0, s.coins - preview.proposalFee),
+      finance: mergeFinance(s.finance, { buildExp: preview.proposalFee }),
       automation: {
         ...DEFAULT_AUTOMATION_CONFIG,
         ...cur,
-        autoSellEnabled: true,
-        signedContracts: [...cur.signedContracts, contractId],
-        contractProgress: {
-          ...(cur.contractProgress ?? {}),
-          [contractId]: {
-            deliveredQty: 0,
-            dueDay: s.day + def.cycleDays,
-            missedStreak: 0,
-            fulfilledCount: 0,
-            penaltyPaidTotal: 0,
-          },
+        contractCooldownUntil: {
+          ...(cur.contractCooldownUntil ?? {}),
+          [contractId]: s.day + cooldownDays,
         },
       },
       dirty: true,
     });
-    soundEngine.playSfx('coin');
-    s.pushToast(
-      `✍️ Kontrak ${def.companyName} diteken! Target ${def.cycleTargetQty} item/${def.cycleDays} hari (+${Math.round(def.priceBonus * 100)}% harga • Denda gagal ${formatRupiah(def.penaltyFee)}).`,
-      'success'
-    );
+    soundEngine.playSfx('error');
+    const failToast = `❌ GAGAL NEGO ${def.companyName}! Biaya proposal -${formatRupiah(preview.proposalFee)} hangus (coba lagi ${cooldownDays}h).`;
+    s.pushToast(failToast, 'warn');
+    return {
+      success: false,
+      contractId,
+      stance,
+      chancePct: preview.chancePct,
+      costPaid: preview.proposalFee,
+      cooldownDays,
+      message: failReasons,
+    };
   },
 
   cancelCorporateContract: (contractId) => {
@@ -4516,7 +4619,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const sellQty = have - keepBuffer;
       if (sellQty <= 0) return;
 
-      const unitPrice = Math.round(s.getEffectiveSellPrice(itemId) * (1 + matched.priceBonus));
+      const effPriceBonus =
+        cur.contractProgress?.[matched.id]?.negotiatedPriceBonus ?? matched.priceBonus;
+      const unitPrice = Math.round(s.getEffectiveSellPrice(itemId) * (1 + effPriceBonus));
       totalEarn += unitPrice * sellQty;
       totalQty += sellQty;
       qtyByContract[matched.id] = (qtyByContract[matched.id] ?? 0) + sellQty;

@@ -6,7 +6,7 @@ import {
   MARKET_EVENTS,
 } from './catalog';
 import { formatHectares, formatRupiah } from './format';
-import { GameSnapshot, NpcProfile } from './types';
+import { CorporateContractId, GameSnapshot, ItemId, NegotiationStance, NpcProfile } from './types';
 
 export interface WorkerHappinessSummary {
   score: number;
@@ -127,6 +127,107 @@ export function computeWorkerHappiness(
     builtHouses,
     socialFacilities,
     factors: { moralePts, housingPts, facilityPts, techEnvPts, unrestPenalty },
+  };
+}
+
+export interface ContractNegotiationPreview {
+  chancePct: number;
+  proposalFee: number;
+  signFee: number;
+  effectivePriceBonus: number;
+  effectiveTargetQty: number;
+  cooldownDaysLeft: number;
+  factors: { label: string; delta: number }[];
+}
+
+export function computeContractNegotiationPreview(
+  contractId: CorporateContractId,
+  stance: NegotiationStance,
+  snap: Pick<
+    GameSnapshot,
+    'level' | 'day' | 'inventory' | 'placedBuildings' | 'staff' | 'farmhouse' | 'iotUnlocked' | 'unrest' | 'automation'
+  >
+): ContractNegotiationPreview {
+  const def = CORPORATE_CONTRACTS[contractId];
+  const baseChance = Math.max(44, 72 - (def.minLevel - 5) * 7);
+  const factors: { label: string; delta: number }[] = [
+    { label: `Peluang Dasar ${def.companyName.split(' ').slice(0, 2).join(' ')}`, delta: baseChance },
+  ];
+
+  const extraLvl = Math.max(0, snap.level - def.minLevel);
+  if (extraLvl > 0) {
+    factors.push({ label: `Reputasi Level (+${extraLvl} Lv)`, delta: Math.min(12, extraLvl * 3) });
+  }
+
+  const placed = snap.placedBuildings ?? [];
+  if (placed.some((b) => b.kind === 'boss_hq')) {
+    factors.push({ label: '🏢 Kantor Pusat Bos', delta: 8 });
+  }
+  if (placed.some((b) => b.kind === 'kopdes_office')) {
+    factors.push({ label: '🏛️ Gedung Koperasi Merah Putih', delta: 5 });
+  }
+
+  const happy = computeWorkerHappiness(snap);
+  if (happy.score >= 80) {
+    factors.push({ label: `😄 Pekerja Bahagia (${happy.score}%)`, delta: 5 });
+  } else if (happy.score < 45) {
+    factors.push({ label: `😞 Pekerja Murung (${happy.score}%)`, delta: -10 });
+  }
+
+  // Check if player already has ready stock matching this contract's category!
+  let matchingStock = 0;
+  for (const [k, qty] of Object.entries(snap.inventory ?? {})) {
+    const it = ITEMS[k as ItemId];
+    if (it && it.category === def.category) {
+      matchingStock += qty ?? 0;
+    }
+  }
+  if (matchingStock >= def.cycleTargetQty) {
+    factors.push({ label: `📦 Stok Siap Suplai (${matchingStock} item)`, delta: 7 });
+  }
+
+  const unrestLvl = Math.round(snap.unrest?.level ?? 0);
+  const unrestPhase = snap.unrest?.phase ?? 'calm';
+  if (unrestPhase !== 'calm') {
+    factors.push({ label: '🔥 Demo/Kerusuhan Aktif', delta: -35 });
+  } else if (unrestLvl >= 35) {
+    factors.push({ label: `⚠️ Keresahan Warga (${unrestLvl}%)`, delta: -14 });
+  }
+
+  if (stance === 'safe') {
+    factors.push({ label: '🤝 Sikap Kompromi Aman', delta: 16 });
+  } else if (stance === 'aggressive') {
+    factors.push({ label: '🔥 Nego Keras (Harga Tinggi & Target Ringan)', delta: -22 });
+  } else {
+    factors.push({ label: '📊 Penawaran Profesional (+3% Harga)', delta: 0 });
+  }
+
+  const rawChance = factors.reduce((acc, f) => acc + f.delta, 0);
+  const chancePct = Math.max(12, Math.min(92, Math.round(rawChance)));
+
+  const effectivePriceBonus =
+    stance === 'aggressive'
+      ? Number((def.priceBonus + 0.08).toFixed(2))
+      : stance === 'standard'
+        ? Number((def.priceBonus + 0.03).toFixed(2))
+        : def.priceBonus;
+  const effectiveTargetQty =
+    stance === 'aggressive'
+      ? Math.max(6, Math.round(def.cycleTargetQty * 0.8))
+      : def.cycleTargetQty;
+
+  const proposalFee = Math.max(500, Math.round(def.signFee * 0.2));
+  const cooldownUntil = snap.automation?.contractCooldownUntil?.[contractId] ?? 0;
+  const cooldownDaysLeft = Math.max(0, cooldownUntil - snap.day);
+
+  return {
+    chancePct,
+    proposalFee,
+    signFee: def.signFee,
+    effectivePriceBonus,
+    effectiveTargetQty,
+    cooldownDaysLeft,
+    factors,
   };
 }
 

@@ -38,11 +38,13 @@ import {
   xpForLevel,
 } from '../game/catalog';
 import { formatHectares, formatRupiah } from '../game/format';
-import { computeWorkerHappiness } from '../game/npcDialogue';
+import { computeContractNegotiationPreview, computeWorkerHappiness } from '../game/npcDialogue';
 import { getAllQuestViews } from '../game/quests';
 import { useGameStore } from '../game/store';
 import {
   AnimalSpecies,
+  ContractNegotiationResult,
+  CorporateContractId,
   CropId,
   FacilityId,
   FishSpecies,
@@ -50,6 +52,7 @@ import {
   ItemCategory,
   ItemId,
   MarketEventId,
+  NegotiationStance,
   PenTier,
   StaffRoleId,
 } from '../game/types';
@@ -60,6 +63,9 @@ export const ManagementModal: React.FC = () => {
   const [bulkSelected, setBulkSelected] = useState<Partial<Record<ItemId, boolean>>>({});
   const [sellQtyMap, setSellQtyMap] = useState<Partial<Record<ItemId, number>>>({});
   const [statsPeriod, setStatsPeriod] = useState<'daily' | 'monthly' | 'annual'>('daily');
+  const [negotiatingId, setNegotiatingId] = useState<CorporateContractId | null>(null);
+  const [negoStance, setNegoStance] = useState<NegotiationStance>('standard');
+  const [lastNegoResult, setLastNegoResult] = useState<ContractNegotiationResult | null>(null);
   const snap = useGameStore();
   const activePanel = snap.activePanel;
   const setActivePanel = snap.setActivePanel;
@@ -980,18 +986,201 @@ export const ManagementModal: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* 5 Corporate Partner Cards (with 7-Day SLA Target, Bonus & Breach Penalty!) */}
+                      {/* Result Banner from Latest Negotiation Attempt */}
+                      {lastNegoResult && (
+                        <div
+                          className={`p-3 rounded-xl border flex items-start justify-between gap-2 text-xs ${
+                            lastNegoResult.success
+                              ? 'bg-emerald-950/60 border-emerald-400/50 text-emerald-100'
+                              : 'bg-rose-950/60 border-rose-400/55 text-rose-100'
+                          }`}
+                        >
+                          <div>
+                            <div className="font-extrabold">
+                              {lastNegoResult.success
+                                ? `✅ NEGOSIASI BERHASIL (${lastNegoResult.chancePct}% peluang)`
+                                : `❌ GAGAL NEGO (${lastNegoResult.chancePct}% peluang)`}
+                            </div>
+                            <p className="text-[11px] opacity-90 mt-0.5 leading-snug">
+                              {lastNegoResult.message}
+                              {!lastNegoResult.success && lastNegoResult.costPaid > 0
+                                ? ` Biaya proposal -${formatRupiah(lastNegoResult.costPaid)} hangus.`
+                                : ''}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setLastNegoResult(null)}
+                            className="text-[10px] px-2 py-0.5 rounded bg-black/30 hover:bg-black/50 font-bold shrink-0"
+                          >
+                            Tutup
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Interactive Ruang Negosiasi Kontrak */}
+                      {negotiatingId && !autoCfg.signedContracts.includes(negotiatingId) && (() => {
+                        const nDef = CORPORATE_CONTRACTS[negotiatingId];
+                        const prev = computeContractNegotiationPreview(negotiatingId, negoStance, snap);
+                        const canStart =
+                          snap.level >= nDef.minLevel &&
+                          hasLogistik &&
+                          coins >= nDef.signFee &&
+                          prev.cooldownDaysLeft <= 0;
+                        const chanceColor =
+                          prev.chancePct >= 70
+                            ? 'text-emerald-300'
+                            : prev.chancePct >= 45
+                              ? 'text-amber-300'
+                              : 'text-rose-300';
+                        const barColor =
+                          prev.chancePct >= 70
+                            ? 'from-emerald-400 to-lime-400'
+                            : prev.chancePct >= 45
+                              ? 'from-amber-400 to-orange-400'
+                              : 'from-rose-500 to-red-400';
+                        const stances: {
+                          id: NegotiationStance;
+                          title: string;
+                          sub: string;
+                          perk: string;
+                        }[] = [
+                          {
+                            id: 'safe',
+                            title: '🤝 Kompromi Aman',
+                            sub: '+16% Peluang Deal',
+                            perk: `Harga +${Math.round(nDef.priceBonus * 100)}% • Target ${nDef.cycleTargetQty}`,
+                          },
+                          {
+                            id: 'standard',
+                            title: '📊 Profesional',
+                            sub: 'Peluang Seimbang',
+                            perk: `Harga +${Math.round((nDef.priceBonus + 0.03) * 100)}% • Target ${nDef.cycleTargetQty}`,
+                          },
+                          {
+                            id: 'aggressive',
+                            title: '🔥 Nego Keras',
+                            sub: '-22% Peluang (Rawan Gagal!)',
+                            perk: `Harga +${Math.round((nDef.priceBonus + 0.08) * 100)}% • Target ${Math.max(6, Math.round(nDef.cycleTargetQty * 0.8))}`,
+                          },
+                        ];
+                        return (
+                          <div className="p-3.5 rounded-2xl bg-stone-950/90 border border-amber-400/50 shadow-xl space-y-3">
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
+                                  💼 Ruang Negosiasi Kontrak
+                                </div>
+                                <div className="text-sm font-black text-stone-100">
+                                  {nDef.emoji} {nDef.companyName}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setNegotiatingId(null)}
+                                className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-stone-300"
+                              >
+                                Batal
+                              </button>
+                            </div>
+
+                            {/* Live Peluang Deal Meter */}
+                            <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 space-y-1.5">
+                              <div className="flex items-center justify-between text-xs font-extrabold">
+                                <span className="text-stone-300">Peluang Deal Disetujui</span>
+                                <span className={`tabular-nums ${chanceColor}`}>{prev.chancePct}%</span>
+                              </div>
+                              <div className="h-2 rounded-full bg-stone-800 overflow-hidden">
+                                <div
+                                  className={`h-full bg-gradient-to-r ${barColor} transition-all`}
+                                  style={{ width: `${prev.chancePct}%` }}
+                                />
+                              </div>
+                              <div className="flex flex-wrap gap-1 pt-1">
+                                {prev.factors.map((f, idx) => (
+                                  <span
+                                    key={idx}
+                                    className={`text-[9.5px] px-1.5 py-0.5 rounded font-bold border ${
+                                      f.delta > 0
+                                        ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
+                                        : f.delta < 0
+                                          ? 'bg-rose-500/15 border-rose-400/35 text-rose-200'
+                                          : 'bg-white/5 border-white/10 text-stone-300'
+                                    }`}
+                                  >
+                                    {f.label}: {f.delta >= 0 ? `+${f.delta}%` : `${f.delta}%`}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+
+                            {/* Pilih Gaya Negosiasi */}
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              {stances.map((st) => {
+                                const active = negoStance === st.id;
+                                return (
+                                  <button
+                                    key={st.id}
+                                    type="button"
+                                    onClick={() => setNegoStance(st.id)}
+                                    className={`p-2.5 rounded-xl border text-left transition ${
+                                      active
+                                        ? 'bg-amber-400/20 border-amber-400 text-stone-100 shadow'
+                                        : 'bg-white/5 border-white/10 text-stone-300 hover:bg-white/10'
+                                    }`}
+                                  >
+                                    <div className="text-xs font-extrabold">{st.title}</div>
+                                    <div className="text-[10px] font-bold text-amber-300 mt-0.5">{st.sub}</div>
+                                    <div className="text-[10px] text-stone-300 mt-1">{st.perk}</div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <div className="text-[10.5px] text-stone-300 bg-rose-950/35 border border-rose-400/30 rounded-lg px-2.5 py-2 leading-relaxed">
+                              ⚠️ <b>Risiko Gagal Nego:</b> Jika direktur menolak, biaya proposal{' '}
+                              <b className="text-rose-300">{formatRupiah(prev.proposalFee)}</b> (20%) hangus &amp; perusahaan menunggu <b>2 hari</b> sebelum bisa dinego ulang. Jika deal, biaya penuh{' '}
+                              <b className="text-amber-300">{formatRupiah(nDef.signFee)}</b> dibayarkan.
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={!canStart}
+                              onClick={() => {
+                                const res = snap.negotiateCorporateContract(negotiatingId, negoStance);
+                                setLastNegoResult(res);
+                                if (res.success || (res.cooldownDays ?? 0) > 0) {
+                                  setNegotiatingId(null);
+                                }
+                              }}
+                              className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-xs shadow disabled:opacity-40"
+                            >
+                              {prev.cooldownDaysLeft > 0
+                                ? `⏳ Tunggu ${prev.cooldownDaysLeft} Hari Sebelum Nego Ulang`
+                                : coins < nDef.signFee
+                                  ? `Saldo Kurang (Butuh ${formatRupiah(nDef.signFee)})`
+                                  : `🤝 Ajukan Penawaran Sekarang (Peluang ${prev.chancePct}%)`}
+                            </button>
+                          </div>
+                        );
+                      })()}
+
+                      {/* 5 Corporate Partner Cards (with Negotiation, 7-Day SLA Target, Bonus & Breach Penalty!) */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {CORPORATE_CONTRACT_ORDER.map((cid) => {
                           const cDef = CORPORATE_CONTRACTS[cid];
                           const signed = autoCfg.signedContracts.includes(cid);
                           const lvlOk = snap.level >= cDef.minLevel;
-                          const canSign = lvlOk && hasLogistik && coins >= cDef.signFee;
                           const prog = autoCfg.contractProgress?.[cid];
+                          const effBonus = prog?.negotiatedPriceBonus ?? cDef.priceBonus;
+                          const effTarget = prog?.negotiatedTargetQty ?? cDef.cycleTargetQty;
+                          const cooldownUntil = autoCfg.contractCooldownUntil?.[cid] ?? 0;
+                          const cooldownLeft = Math.max(0, cooldownUntil - snap.day);
+                          const canNegotiate = lvlOk && hasLogistik && cooldownLeft <= 0;
                           const delivered = prog?.deliveredQty ?? 0;
                           const daysLeft = prog ? Math.max(0, prog.dueDay - snap.day) : cDef.cycleDays;
-                          const targetMet = delivered >= cDef.cycleTargetQty;
-                          const pct = Math.min(100, Math.round((delivered / Math.max(1, cDef.cycleTargetQty)) * 100));
+                          const targetMet = delivered >= effTarget;
+                          const pct = Math.min(100, Math.round((delivered / Math.max(1, effTarget)) * 100));
                           return (
                             <div
                               key={cid}
@@ -1000,7 +1189,9 @@ export const ManagementModal: React.FC = () => {
                                   ? prog?.missedStreak
                                     ? 'bg-rose-950/40 border-rose-400/55'
                                     : 'bg-emerald-950/45 border-emerald-400/50'
-                                  : 'bg-white/5 border-white/10'
+                                  : negotiatingId === cid
+                                    ? 'bg-amber-950/35 border-amber-400/60'
+                                    : 'bg-white/5 border-white/10'
                               }`}
                             >
                               <div>
@@ -1009,7 +1200,7 @@ export const ManagementModal: React.FC = () => {
                                     {cDef.emoji} {cDef.companyName}
                                   </div>
                                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 font-extrabold shrink-0">
-                                    +{Math.round(cDef.priceBonus * 100)}%
+                                    +{Math.round(effBonus * 100)}%
                                   </span>
                                 </div>
                                 <div className="text-[10px] font-bold text-indigo-300 mt-0.5">
@@ -1022,7 +1213,7 @@ export const ManagementModal: React.FC = () => {
                                 <div className="mt-2 grid grid-cols-3 gap-1 text-[10px] bg-black/30 rounded-lg p-1.5 border border-white/10">
                                   <div>
                                     <div className="text-stone-400">Target/{cDef.cycleDays}h</div>
-                                    <div className="font-extrabold text-stone-100">{cDef.cycleTargetQty} item</div>
+                                    <div className="font-extrabold text-stone-100">{effTarget} item</div>
                                   </div>
                                   <div>
                                     <div className="text-stone-400">Bonus SLA</div>
@@ -1038,7 +1229,7 @@ export const ManagementModal: React.FC = () => {
                                   <div className="mt-2 space-y-1">
                                     <div className="flex items-center justify-between text-[10px] font-bold">
                                       <span className={targetMet ? 'text-emerald-300' : 'text-amber-300'}>
-                                        {targetMet ? '✅ Target Tercapai:' : '📦 Terkirim:'} {delivered}/{cDef.cycleTargetQty}
+                                        {targetMet ? '✅ Target Tercapai:' : '📦 Terkirim:'} {delivered}/{effTarget}
                                       </span>
                                       <span className="text-stone-300">⏱ Sisa {daysLeft} hari</span>
                                     </div>
@@ -1074,15 +1265,26 @@ export const ManagementModal: React.FC = () => {
                               ) : (
                                 <button
                                   type="button"
-                                  disabled={!canSign}
-                                  onClick={() => snap.signCorporateContract(cid)}
-                                  className="w-full py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-[11px] disabled:opacity-35"
+                                  disabled={!canNegotiate}
+                                  onClick={() => {
+                                    setLastNegoResult(null);
+                                    setNegotiatingId(negotiatingId === cid ? null : cid);
+                                  }}
+                                  className={`w-full py-1.5 rounded-lg font-extrabold text-[11px] disabled:opacity-40 transition ${
+                                    cooldownLeft > 0
+                                      ? 'bg-rose-950/60 border border-rose-400/40 text-rose-200'
+                                      : negotiatingId === cid
+                                        ? 'bg-amber-300 text-stone-950'
+                                        : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                                  }`}
                                 >
                                   {!lvlOk
                                     ? `🔒 Terbuka Lv.${cDef.minLevel}`
                                     : !hasLogistik
                                       ? '💼 Rekrut Koordinator Pasar Dulu'
-                                      : `✍️ TTD Kontrak (${formatRupiah(cDef.signFee)})`}
+                                      : cooldownLeft > 0
+                                        ? `⏳ Gagal Nego • Tunggu ${cooldownLeft} Hari`
+                                        : `🤝 Ajukan Negosiasi (${formatRupiah(cDef.signFee)})`}
                                 </button>
                               )}
                             </div>

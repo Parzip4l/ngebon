@@ -683,12 +683,28 @@ export interface CorporateContractDef {
   desc: string;
 }
 
+export type NegotiationStance = 'safe' | 'standard' | 'aggressive';
+
+export interface ContractNegotiationResult {
+  success: boolean;
+  contractId: CorporateContractId;
+  stance: NegotiationStance;
+  chancePct: number;
+  costPaid: number;
+  message: string;
+  cooldownDays?: number;
+  effectivePriceBonus?: number;
+  effectiveTargetQty?: number;
+}
+
 export interface ContractCycleProgress {
   deliveredQty: number;
   dueDay: number;
   missedStreak: number; // 1 = SP1, 2 = Putus kontrak sepihak!
   fulfilledCount: number;
   penaltyPaidTotal: number;
+  negotiatedPriceBonus?: number;
+  negotiatedTargetQty?: number;
 }
 
 export interface AutomationConfig {
@@ -701,6 +717,7 @@ export interface AutomationConfig {
   autoSellKeepBuffer: number; // Sisakan cadangan stok di gudang (0, 5, 10, 20)
   signedContracts: CorporateContractId[];
   contractProgress?: Partial<Record<CorporateContractId, ContractCycleProgress>>;
+  contractCooldownUntil?: Partial<Record<CorporateContractId, number>>;
   contractRevenueTotal: number;
   contractPenaltyTotal?: number;
   contractShipmentsCount: number;
