@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Box,
   Coins,
+  Download,
   Eye,
   EyeOff,
   FastForward,
@@ -20,6 +21,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { AudioSettings, soundEngine } from '../game/audio';
+import { getPwaState, PwaState, subscribePwa, triggerPwaInstall } from '../services/pwa';
 import {
   CLIMATE_ANOMALIES,
   getIndonesianCalendar,
@@ -79,11 +81,17 @@ export const TopHud: React.FC<TopHudProps> = ({
   const [audioMenuOpen, setAudioMenuOpen] = useState(false);
   const [audioCfg, setAudioCfg] = useState<AudioSettings>(() => soundEngine.getSettings());
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [pwa, setPwa] = useState<PwaState>(() => getPwaState());
+  const [pwaGuide, setPwaGuide] = useState<string | null>(null);
 
   useEffect(() => {
+    const unsubPwa = subscribePwa(setPwa);
     const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
+    return () => {
+      unsubPwa();
+      document.removeEventListener('fullscreenchange', onFsChange);
+    };
   }, []);
 
   const toggleFullscreen = async () => {
@@ -577,6 +585,37 @@ export const TopHud: React.FC<TopHudProps> = ({
                   {audioCfg.bgmEnabled || audioCfg.sfxEnabled ? '🔇 Mute' : '🔊 Unmute'}
                 </button>
               </div>
+
+              {!pwa.isInstalled && (
+                <div className="pt-1 border-t border-white/10 space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await triggerPwaInstall();
+                      if (res === 'ios_guide') {
+                        setPwaGuide(
+                          'Safari iPhone: tap Bagikan (↑) → "Tambah ke Layar Utama".'
+                        );
+                      } else if (res === 'manual_guide') {
+                        setPwaGuide(
+                          'Tap menu (⋮) browser → "Tambahkan ke layar utama" / "Install App".'
+                        );
+                      } else {
+                        setPwaGuide(null);
+                      }
+                    }}
+                    className="w-full py-2 px-2.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 text-amber-200 font-extrabold text-[11px] flex items-center justify-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {pwa.canPromptInstall ? 'Pasang Aplikasi (PWA)' : 'Buat Shortcut HP'}
+                  </button>
+                  {pwaGuide && (
+                    <p className="text-[10px] text-amber-200/90 leading-snug bg-amber-950/50 rounded-lg px-2 py-1.5 border border-amber-400/25">
+                      💡 {pwaGuide}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>

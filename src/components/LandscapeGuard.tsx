@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Maximize, RotateCw, Smartphone } from 'lucide-react';
+import { Download, Maximize, RotateCw, Smartphone } from 'lucide-react';
+import { getPwaState, PwaState, subscribePwa, triggerPwaInstall } from '../services/pwa';
 
 function isMobilePortrait(): boolean {
   if (typeof window === 'undefined') return false;
@@ -15,6 +16,11 @@ function isMobilePortrait(): boolean {
 export const LandscapeGuard: React.FC = () => {
   const [blocked, setBlocked] = useState<boolean>(() => isMobilePortrait());
   const [lockFeedback, setLockFeedback] = useState<string | null>(null);
+  const [pwa, setPwa] = useState<PwaState>(() => getPwaState());
+
+  useEffect(() => {
+    return subscribePwa(setPwa);
+  }, []);
 
   useEffect(() => {
     const check = () => {
@@ -94,6 +100,30 @@ export const LandscapeGuard: React.FC = () => {
           <Maximize className="w-4 h-4" />
           Layar Penuh & Kunci Landscape
         </button>
+
+        {!pwa.isInstalled && (
+          <button
+            type="button"
+            onClick={async () => {
+              const res = await triggerPwaInstall();
+              if (res === 'ios_guide') {
+                setLockFeedback(
+                  'Di Safari iPhone: tap ikon Bagikan (↑) di bawah layar → pilih "Tambah ke Layar Utama" (Add to Home Screen).'
+                );
+              } else if (res === 'manual_guide') {
+                setLockFeedback(
+                  'Tap menu titik tiga (⋮) di pojok browser → pilih "Tambahkan ke layar utama" / "Install App".'
+                );
+              }
+            }}
+            className="w-full py-2.5 px-4 rounded-2xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-200 font-extrabold text-xs flex items-center justify-center gap-2 transition"
+          >
+            <Download className="w-4 h-4" />
+            {pwa.canPromptInstall
+              ? 'Pasang Aplikasi Ngebon di HP'
+              : 'Buat Shortcut di Layar Utama HP'}
+          </button>
+        )}
 
         {lockFeedback && (
           <p className="text-[11px] text-amber-200 bg-amber-950/60 border border-amber-400/30 rounded-xl px-3 py-2 leading-relaxed">

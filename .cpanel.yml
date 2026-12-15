@@ -4,9 +4,14 @@ deployment:
     # Deploy otomatis langsung ke subdomain ngebon.rinablecreative.site
     - export DEPLOYPATH=/home/$USER/public_html/ngebon.rinablecreative.site
     - /bin/mkdir -p $DEPLOYPATH/api
-    # Salin frontend hasil build (index.html + .htaccess + assets/) ke public_html
+    # Salin frontend hasil build + file PWA (manifest, sw.js, icons) ke subdomain
     - /bin/cp cpanel-upload/index.html $DEPLOYPATH/
     - /bin/cp cpanel-upload/.htaccess $DEPLOYPATH/
+    - /bin/cp cpanel-upload/manifest.webmanifest $DEPLOYPATH/
+    - /bin/cp cpanel-upload/sw.js $DEPLOYPATH/
+    - /bin/cp cpanel-upload/apple-touch-icon.png $DEPLOYPATH/
+    - /bin/rm -rf $DEPLOYPATH/icons
+    - /bin/cp -R cpanel-upload/icons $DEPLOYPATH/
     - /bin/rm -rf $DEPLOYPATH/assets
     - /bin/cp -R cpanel-upload/assets $DEPLOYPATH/
     # Salin seluruh file PHP backend TANPA menimpa api/config.php yang sudah diisi kredensial DB di server!

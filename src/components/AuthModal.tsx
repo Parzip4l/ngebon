@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { KeyRound, LogOut, Save, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Download, KeyRound, LogOut, Save, X } from 'lucide-react';
 import { formatRupiah } from '../game/format';
 import { useGameStore } from '../game/store';
 import { AuthUser } from '../game/types';
@@ -10,6 +10,7 @@ import {
   apiResetPassword,
   apiSetRecoveryCode,
 } from '../services/api';
+import { getPwaState, PwaState, subscribePwa, triggerPwaInstall } from '../services/pwa';
 
 interface AuthModalProps {
   user: AuthUser | null;
@@ -44,6 +45,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [pwa, setPwa] = useState<PwaState>(() => getPwaState());
+
+  useEffect(() => {
+    return subscribePwa(setPwa);
+  }, []);
 
   const isMandatoryGate = Boolean(forceLogin && !user);
   if (!isMandatoryGate && activePanel !== 'account') return null;
@@ -404,6 +410,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       ? 'Daftar & Mulai Ngebon'
                       : 'Reset Password Sekarang'}
               </button>
+
+              {!pwa.isInstalled && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await triggerPwaInstall();
+                    if (res === 'ios_guide') {
+                      setInfoMsg(
+                        'Di Safari iPhone: tap ikon Bagikan (↑) di bawah → pilih "Tambah ke Layar Utama".'
+                      );
+                    } else if (res === 'manual_guide') {
+                      setInfoMsg(
+                        'Di browser HP: tap menu (⋮) pojok kanan atas → pilih "Tambahkan ke layar utama" / "Install App".'
+                      );
+                    }
+                  }}
+                  className="w-full py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-emerald-200 font-bold text-[11px] flex items-center justify-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {pwa.canPromptInstall
+                    ? 'Pasang Aplikasi Ngebon di Layar HP (PWA)'
+                    : 'Buat Shortcut Aplikasi di Layar HP'}
+                </button>
+              )}
             </form>
           )}
         </div>
