@@ -4,6 +4,7 @@ import { GridBlueprint2D } from './GridBlueprint2D';
 import { UpgradeProgressCard } from './UpgradeProgressCard';
 import {
   ANIMALS,
+  CUSTOM_BUILDINGS,
   DEFAULT_FINANCE_STATS,
   DEFAULT_IOT_UNLOCKED,
   FACILITIES,
@@ -1754,7 +1755,7 @@ export const ManagementModal: React.FC = () => {
                             <p className="text-[11px] text-stone-300 mt-0.5">
                               {hasMbgKitchen
                                 ? '✅ Dapur SPPG MBG aktif! Rekrut Juru Masak, Kurir Mobil MBG, Pencuci Ompreng & Ahli Gizi untuk omzet catering gizi harian.'
-                                : 'Bangun Dapur SPPG MBG (5×4 • Modal Rp 42.000) terlebih dahulu untuk membuka rekrutmen karyawan khusus MBG!'}
+                                : `Bangun Dapur SPPG MBG (5×4 • Modal ${formatRupiah(CUSTOM_BUILDINGS.mbg_kitchen.cost)}) terlebih dahulu untuk membuka rekrutmen karyawan khusus MBG!`}
                             </p>
                           </div>
                           {!hasMbgKitchen && (
@@ -1768,7 +1769,7 @@ export const ManagementModal: React.FC = () => {
                               }}
                               className="px-3 py-2 rounded-xl bg-blue-500 hover:bg-blue-400 text-white font-extrabold text-[11px] shrink-0 shadow"
                             >
-                              🏗️ Bangun Dapur MBG (Rp 42.000)
+                              🏗️ Bangun Dapur MBG ({formatRupiah(CUSTOM_BUILDINGS.mbg_kitchen.cost)})
                             </button>
                           )}
                         </div>

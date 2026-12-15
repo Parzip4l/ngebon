@@ -1901,15 +1901,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
 
     // Realistic Oil Palm Agronomy (10–15x harvests/year = every 8–12 in-game days, age 2.5–25 yrs!)
-    // 1 in-game day = 160 sim-seconds; 1 month = 10 in-game days; 1 year = 120 in-game days.
+    // Synchronized strictly to real calendar: 1 in-game day = 420 sim-seconds; 1 month = 10 days; 1 year = 120 days.
     let palmEstate = state.palmEstate;
     let autoExportPalm = false;
     if (palmEstate.unlocked && palmEstate.hectares > 0) {
-      const simDaysDelta = dt / 160;
-      // Tree ages faster during initial TBM nursery (<30 mos) with good care, then natural 1 mo / 10 days
+      const simDaysDelta = dt / 420;
+      // Tree ages smoothly during TBM nursery (<30 mos) with good care, then natural 1 mo / 10 days
       const ageGain =
         palmEstate.treeAgeMonths < 30
-          ? simDaysDelta * (palmEstate.fertilized ? 0.35 : 0.2)
+          ? simDaysDelta * (palmEstate.fertilized ? 0.25 : 0.14)
           : simDaysDelta * 0.1;
       const nextAge = palmEstate.treeAgeMonths + ageGain;
 
@@ -2177,6 +2177,24 @@ export const useGameStore = create<GameStore>((set, get) => ({
           nextInventory = adjustInv(nextInventory, itemId, qty);
         }
       });
+
+      // Daily Estate Operational Upkeep (listrik, air, perawatan lahan & bangunan — bikin P&L makin realistis!)
+      const unlockedPlotsCount = plots.filter((p) => p.unlocked).length;
+      const dailyUpkeep =
+        state.level >= 2
+          ? Math.round(
+              unlockedPlotsCount * 22 +
+                (state.placedBuildings?.length ?? 0) * 85 +
+                (palmEstate.unlocked ? palmEstate.hectares * 45 : 0)
+            )
+          : 0;
+      if (dailyUpkeep > 0) {
+        const paidUpkeep = Math.min(nextCoins, dailyUpkeep);
+        nextCoins -= paidUpkeep;
+        if (paidUpkeep > 0) {
+          nextFinance = mergeFinance(nextFinance, { purchaseExp: paidUpkeep });
+        }
+      }
 
       // Monthly Payroll Cycle (Gaji Bulanan saat berganti bulan di kalender Indonesia!)
       const curMonthKey = `${cal.year}-${cal.monthIndex}`;
@@ -3396,7 +3414,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   getPalmHectareCost: (addHa) => {
     const s = get();
-    const basePerHa = 3_200 * Math.pow(1 + s.palmEstate.hectares / 500, 0.28);
+    // Realistic escalating Indonesian land acquisition cost (starts Rp 22.000/Ha, scales smoothly with estate size!)
+    const basePerHa = 22_000 * Math.pow(1 + s.palmEstate.hectares / 20, 0.52);
     return Math.round(basePerHa * addHa);
   },
 
@@ -3441,16 +3460,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const ageMult =
       ageYears < 3 ? 0.7 : ageYears <= 25 ? 1.15 : 0.5;
     // Musim Trek penalty when maintenance < 35
-    const trekMult = pe.maintenance < 35 ? 0.55 : pe.fertilized ? 1.15 : 1.0;
-    const pksMult = Math.pow(3.4, Math.max(0, pe.pksLevel - 1));
-    const bioMult = s.biogasBoostSeconds > 0 ? 1.5 : 1.0;
+    const trekMult = pe.maintenance < 35 ? 0.5 : pe.fertilized ? 1.15 : 0.92;
+    const pksMult = Math.pow(1.85, Math.max(0, pe.pksLevel - 1));
+    const bioMult = s.biogasBoostSeconds > 0 ? 1.25 : 1.0;
     const outerPalmCount = (Object.keys(s.outerParcels) as OuterParcelId[]).filter(
       (pid) => s.outerParcels[pid].unlocked && s.outerParcels[pid].usage === 'palm'
     ).length;
-    const outerPalmMult = 1 + outerPalmCount * 0.3;
+    const outerPalmMult = 1 + outerPalmCount * 0.15;
+    // Realistic harvest margin: ~Rp 3.600/Ha base at PKS Lv.1 (~5-6 harvests to repay Rp 22.000/Ha land!)
     const grossRevenue = Math.round(
       pe.hectares *
-        48_000 *
+        3_600 *
         pksMult *
         ev.palmSellMult *
         bioMult *
@@ -3458,8 +3478,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
         ageMult *
         trekMult
     );
-    const tbsUnits = Math.max(1, Math.min(20, Math.ceil(Math.log10(pe.hectares + 1) * 2)));
-    const xpGain = Math.min(500, Math.round(60 + Math.log10(pe.hectares + 1) * 85));
+    const tbsUnits = Math.max(1, Math.min(12, Math.ceil(Math.log10(pe.hectares + 1) * 1.5)));
+    const xpGain = Math.min(320, Math.round(45 + Math.log10(pe.hectares + 1) * 65));
 
     const { level, xp, leveledUp, levelBonusCoins, levelBonusItems } = addXpState(
       s.level,
@@ -3516,7 +3536,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return;
     }
     const nextLvl = pe.pksLevel + 1;
-    const cost = Math.round(50_000 * Math.pow(18, pe.pksLevel - 1));
+    const cost = Math.round(150_000 * Math.pow(8, pe.pksLevel - 1));
     if (s.coins < cost) {
       s.pushToast(`Saldo kurang! Upgrade Pabrik PKS butuh ${formatRupiah(cost)}.`, 'warn');
       return;
