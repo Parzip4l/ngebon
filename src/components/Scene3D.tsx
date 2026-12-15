@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { soundEngine } from '../game/audio';
 import {
@@ -97,7 +97,18 @@ import {
   getVillagePathTexture,
   getWaterTexture,
 } from '../three/textures';
-import { Compass, Eye, EyeOff, RotateCcw, RotateCw, Tag, ZoomIn, ZoomOut } from 'lucide-react';
+import {
+  Check,
+  Compass,
+  Eye,
+  EyeOff,
+  RotateCcw,
+  RotateCw,
+  Tag,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 
 interface FloatingLabelDef {
   key: string;
@@ -159,6 +170,20 @@ export const Scene3D: React.FC = () => {
   const labelOverlayRef = useRef<HTMLDivElement | null>(null);
   const farmerPillRef = useRef<HTMLButtonElement | null>(null);
   const dragBadgeRef = useRef<HTMLDivElement | null>(null);
+  const [touchBuildPreview, setTouchBuildPreview] = useState<{
+    kind: CustomBuildingKind;
+    gx: number;
+    gz: number;
+    rot: 0 | 1 | 2 | 3;
+    w: number;
+    h: number;
+    worldX: number;
+    worldZ: number;
+    valid: boolean;
+    reason: string;
+  } | null>(null);
+  const touchPreviewRef = useRef(touchBuildPreview);
+  touchPreviewRef.current = touchBuildPreview;
   const cameraControlRef = useRef({
     yaw: Math.PI / 4,
     zoom: 1.0,
@@ -173,6 +198,11 @@ export const Scene3D: React.FC = () => {
   const activeUpgrades = useGameStore((s) => s.activeUpgrades ?? []);
   const facilityLevels = useGameStore((s) => s.facilityLevels ?? {});
   const layoutEditMode = useGameStore((s) => s.layoutEditMode);
+  const layoutTool = useGameStore((s) => s.layoutTool);
+  const buildPaletteKind = useGameStore((s) => s.buildPaletteKind);
+  const buildPaletteRot = useGameStore((s) => s.buildPaletteRot);
+  const rotateBuildPalette = useGameStore((s) => s.rotateBuildPalette);
+  const buyAndPlaceBuilding = useGameStore((s) => s.buyAndPlaceBuilding);
   const selectedLayoutBuilding = useGameStore((s) => s.selectedLayoutBuilding);
   const selectedCustomUid = useGameStore((s) => s.selectedCustomUid);
   const labelMode = useGameStore((s) => s.labelMode);
@@ -491,7 +521,9 @@ export const Scene3D: React.FC = () => {
   const friendOverlayRef = useRef<HTMLDivElement | null>(null);
 
   const visibleLabels: FloatingLabelDef[] = layoutEditMode
-    ? labels
+    ? labelMode === 'hidden' || layoutTool !== 'move'
+      ? []
+      : labels
     : labelMode === 'hidden'
       ? []
       : labelMode === 'smart'
@@ -500,6 +532,66 @@ export const Scene3D: React.FC = () => {
 
   const labelsRef = useRef<FloatingLabelDef[]>(visibleLabels);
   labelsRef.current = visibleLabels;
+
+  // Keep touch build placement preview synced when switching tool, building kind, or rotating!
+  useEffect(() => {
+    if (!layoutEditMode || layoutTool !== 'build') {
+      setTouchBuildPreview(null);
+      return;
+    }
+    const prev = touchPreviewRef.current;
+    if (!prev) return;
+    const state = useGameStore.getState();
+    const def = CUSTOM_BUILDINGS[buildPaletteKind];
+    const fp = getCustomBuildingFootprint(buildPaletteKind, buildPaletteRot);
+    const curGrid =
+      state.gridLayout ?? buildGridLayoutFromLegacy(state.zoneLayout, state.houseSlot);
+    const curPlaced = state.placedBuildings ?? [];
+    const check = checkRectPlacement(
+      curGrid,
+      curPlaced,
+      state.outerParcels,
+      prev.gx,
+      prev.gz,
+      fp.w,
+      fp.h
+    );
+    const [worldX, worldZ] = customBuildingWorldCenter(
+      buildPaletteKind,
+      prev.gx,
+      prev.gz,
+      buildPaletteRot
+    );
+    const sameCount = curPlaced.filter((b) => b.kind === buildPaletteKind).length;
+    let valid = check.valid;
+    let reason = `✓ Siap bangun • ${formatRupiah(def.cost)}`;
+    if (state.level < def.minLevel) {
+      valid = false;
+      reason = `🔒 Terbuka mulai Lv.${def.minLevel}`;
+    } else if (sameCount >= def.maxCount) {
+      valid = false;
+      reason = `✗ Batas maks (${def.maxCount} unit) tercapai`;
+    } else if (state.coins < def.cost) {
+      valid = false;
+      reason = `✗ Koin kurang (${formatRupiah(def.cost)})`;
+    } else if (!check.valid) {
+      reason = check.outOfBounds
+        ? '✗ Area belum terbuka (beli kavling!)'
+        : `✗ Tabrakan dengan ${check.collidedLabel}!`;
+    }
+    setTouchBuildPreview({
+      kind: buildPaletteKind,
+      gx: prev.gx,
+      gz: prev.gz,
+      rot: buildPaletteRot,
+      w: fp.w,
+      h: fp.h,
+      worldX,
+      worldZ,
+      valid,
+      reason,
+    });
+  }, [layoutEditMode, layoutTool, buildPaletteKind, buildPaletteRot]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -1972,7 +2064,9 @@ export const Scene3D: React.FC = () => {
       const liveState = useGameStore.getState();
       if (liveState.layoutEditMode && liveState.layoutTool === 'build') {
         roadCursorGroup.visible = false;
-        updateBuildHoverAt(e.clientX, e.clientY);
+        if (e.pointerType !== 'touch') {
+          updateBuildHoverAt(e.clientX, e.clientY);
+        }
       } else if (
         liveState.layoutEditMode &&
         (liveState.layoutTool === 'road_paint' || liveState.layoutTool === 'road_erase')
@@ -2106,8 +2200,29 @@ export const Scene3D: React.FC = () => {
       if (state.layoutEditMode && state.layoutTool === 'build' && e.button === 0 && movedDist < tapTolerance) {
         updateBuildHoverAt(e.clientX, e.clientY);
         if (buildHover) {
-          state.buyAndPlaceBuilding(buildHover.kind, buildHover.gx, buildHover.gz, buildHover.rot);
-          updateBuildHoverAt(e.clientX, e.clientY);
+          if (e.pointerType === 'touch') {
+            const curPrev = touchPreviewRef.current;
+            if (
+              curPrev &&
+              curPrev.kind === buildHover.kind &&
+              curPrev.gx === buildHover.gx &&
+              curPrev.gz === buildHover.gz &&
+              curPrev.rot === buildHover.rot &&
+              buildHover.valid
+            ) {
+              state.buyAndPlaceBuilding(buildHover.kind, buildHover.gx, buildHover.gz, buildHover.rot);
+              buildHover = null;
+              setTouchBuildPreview(null);
+            } else {
+              const pinned = { ...buildHover };
+              buildHover = null;
+              setTouchBuildPreview(pinned);
+              soundEngine.playSfx('click');
+            }
+          } else {
+            state.buyAndPlaceBuilding(buildHover.kind, buildHover.gx, buildHover.gz, buildHover.rot);
+            updateBuildHoverAt(e.clientX, e.clientY);
+          }
         }
         return;
       }
@@ -2196,7 +2311,12 @@ export const Scene3D: React.FC = () => {
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
+    const onOrientationChange = () => {
+      onResize();
+      window.setTimeout(onResize, 120);
+    };
     window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onOrientationChange);
 
     // 60 FPS Animation Loop
     let animId = 0;
@@ -2431,6 +2551,7 @@ export const Scene3D: React.FC = () => {
       }
 
       // Sync Active Drag Ghost OR Build Placement Ghost (snapped W×H squares: GREEN = valid, RED = collision)
+      const effectiveBuildGhost = buildHover ?? touchPreviewRef.current;
       if (activeDrag && state.layoutEditMode) {
         const fp =
           activeDrag.targetType === 'core' && activeDrag.id
@@ -2446,17 +2567,17 @@ export const Scene3D: React.FC = () => {
         dragGhostOutline.scale.set(fp.w, 1, fp.h);
         (dragGhostOutline.material as THREE.LineBasicMaterial).color.set(ghostLineColor);
         syncGhostSubGrid(fp.w, fp.h, ghostLineColor);
-      } else if (buildHover && state.layoutEditMode && state.layoutTool === 'build') {
-        const ghostColor = buildHover.valid ? '#22c55e' : '#ef4444';
-        const ghostLineColor = buildHover.valid ? '#86efac' : '#fca5a5';
+      } else if (effectiveBuildGhost && state.layoutEditMode && state.layoutTool === 'build') {
+        const ghostColor = effectiveBuildGhost.valid ? '#22c55e' : '#ef4444';
+        const ghostLineColor = effectiveBuildGhost.valid ? '#86efac' : '#fca5a5';
         dragGhostGroup.visible = true;
-        dragGhostGroup.position.x = buildHover.worldX;
-        dragGhostGroup.position.z = buildHover.worldZ;
-        dragGhostFill.scale.set(buildHover.w - 0.06, buildHover.h - 0.06, 1);
+        dragGhostGroup.position.x = effectiveBuildGhost.worldX;
+        dragGhostGroup.position.z = effectiveBuildGhost.worldZ;
+        dragGhostFill.scale.set(effectiveBuildGhost.w - 0.06, effectiveBuildGhost.h - 0.06, 1);
         (dragGhostFill.material as THREE.MeshBasicMaterial).color.set(ghostColor);
-        dragGhostOutline.scale.set(buildHover.w, 1, buildHover.h);
+        dragGhostOutline.scale.set(effectiveBuildGhost.w, 1, effectiveBuildGhost.h);
         (dragGhostOutline.material as THREE.LineBasicMaterial).color.set(ghostLineColor);
-        syncGhostSubGrid(buildHover.w, buildHover.h, ghostLineColor);
+        syncGhostSubGrid(effectiveBuildGhost.w, effectiveBuildGhost.h, ghostLineColor);
       } else {
         dragGhostGroup.visible = false;
       }
@@ -4558,16 +4679,16 @@ export const Scene3D: React.FC = () => {
                 ? `✗ Tabrakan dengan ${activeDrag.collidedWith}!`
                 : '✗ Area kavling belum dibuka!';
             db.innerHTML = `<div class="font-extrabold">${emoji} ${name} • ${fp.w}×${fp.h} Kotak (Grid ${activeDrag.gx},${activeDrag.gz})</div><div class="text-[10px] opacity-90">${statusText}</div>`;
-          } else if (buildHover && state.layoutEditMode && state.layoutTool === 'build') {
-            const def = CUSTOM_BUILDINGS[buildHover.kind];
-            projVec.set(buildHover.worldX, 3.2, buildHover.worldZ).project(camera);
+          } else if (effectiveBuildGhost && state.layoutEditMode && state.layoutTool === 'build') {
+            const def = CUSTOM_BUILDINGS[effectiveBuildGhost.kind];
+            projVec.set(effectiveBuildGhost.worldX, 3.2, effectiveBuildGhost.worldZ).project(camera);
             const bx = (projVec.x * 0.5 + 0.5) * w;
             const by = (-projVec.y * 0.5 + 0.5) * h;
             db.style.opacity = '1';
             db.style.transform = `translate3d(${Math.round(bx)}px, ${Math.round(by)}px, 0) translate(-50%, -100%)`;
-            db.style.borderColor = buildHover.valid ? 'rgba(74,222,128,0.85)' : 'rgba(248,113,113,0.9)';
-            db.style.backgroundColor = buildHover.valid ? 'rgba(6,78,59,0.94)' : 'rgba(127,29,29,0.94)';
-            db.innerHTML = `<div class="font-extrabold">${def.emoji} ${def.name} • ${buildHover.w}×${buildHover.h} Kotak (Grid ${buildHover.gx},${buildHover.gz})</div><div class="text-[10px] opacity-90">${buildHover.reason}</div>`;
+            db.style.borderColor = effectiveBuildGhost.valid ? 'rgba(74,222,128,0.85)' : 'rgba(248,113,113,0.9)';
+            db.style.backgroundColor = effectiveBuildGhost.valid ? 'rgba(6,78,59,0.94)' : 'rgba(127,29,29,0.94)';
+            db.innerHTML = `<div class="font-extrabold">${def.emoji} ${def.name} • ${effectiveBuildGhost.w}×${effectiveBuildGhost.h} Kotak (Grid ${effectiveBuildGhost.gx},${effectiveBuildGhost.gz})</div><div class="text-[10px] opacity-90">${effectiveBuildGhost.reason}</div>`;
           } else {
             db.style.opacity = '0';
           }
@@ -4580,6 +4701,7 @@ export const Scene3D: React.FC = () => {
     return () => {
       cancelAnimationFrame(animId);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onOrientationChange);
       dom.removeEventListener('pointerdown', onPointerDown);
       dom.removeEventListener('pointermove', onPointerMove);
       dom.removeEventListener('pointerup', onPointerUp);
@@ -4699,8 +4821,78 @@ export const Scene3D: React.FC = () => {
         </div>
       </div>
 
+      {/* Touch-Friendly 2-Step Build Confirmation Pill (Mobile / Tablet) */}
+      {layoutEditMode && layoutTool === 'build' && touchBuildPreview && (() => {
+        const def = CUSTOM_BUILDINGS[touchBuildPreview.kind];
+        return (
+          <div
+            style={{ bottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
+            className="fixed left-1/2 -translate-x-1/2 z-40 max-w-[94vw] px-2.5 py-1.5 rounded-2xl bg-stone-950/95 border border-amber-400/60 shadow-2xl backdrop-blur-xl flex items-center gap-2 text-xs"
+          >
+            <div className="min-w-0 leading-tight">
+              <div className="font-extrabold text-white truncate">
+                {def.emoji} {def.name}{' '}
+                <span className="text-[10px] text-amber-300 font-semibold">
+                  ({touchBuildPreview.gx},{touchBuildPreview.gz})
+                </span>
+              </div>
+              <div
+                className={`text-[10px] font-semibold truncate ${
+                  touchBuildPreview.valid ? 'text-emerald-300' : 'text-rose-300'
+                }`}
+              >
+                {touchBuildPreview.reason}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => rotateBuildPalette()}
+              className="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 font-bold flex items-center gap-1 shrink-0"
+              title="Putar 90°"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={!touchBuildPreview.valid}
+              onClick={() => {
+                buyAndPlaceBuilding(
+                  touchBuildPreview.kind,
+                  touchBuildPreview.gx,
+                  touchBuildPreview.gz,
+                  touchBuildPreview.rot
+                );
+                setTouchBuildPreview(null);
+              }}
+              className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-stone-700 disabled:text-stone-400 text-stone-950 font-extrabold flex items-center gap-1 shrink-0 shadow"
+            >
+              <Check className="w-3.5 h-3.5" /> Bangun
+            </button>
+            <button
+              type="button"
+              onClick={() => setTouchBuildPreview(null)}
+              className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-stone-300 shrink-0"
+              title="Batal"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        );
+      })()}
+
       {/* Camera controls */}
-      <div className="absolute left-2 sm:left-3 bottom-16 sm:bottom-20 [@media(max-height:520px)]:bottom-14 flex flex-col items-start gap-1 z-20">
+      <div
+        style={
+          layoutEditMode
+            ? { bottom: 'max(0.5rem, env(safe-area-inset-bottom))' }
+            : undefined
+        }
+        className={`absolute left-2 sm:left-3 ${
+          layoutEditMode
+            ? ''
+            : 'bottom-16 sm:bottom-20 [@media(max-height:520px)]:bottom-14'
+        } flex flex-col items-start gap-1 z-20`}
+      >
         <div className="flex items-center gap-0.5 sm:gap-1 bg-stone-950/80 backdrop-blur-md border border-white/10 rounded-xl p-1 shadow-xl">
           <button
             type="button"

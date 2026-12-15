@@ -221,7 +221,7 @@ export const App: React.FC = () => {
   }, [user]);
 
   return (
-    <div className="relative w-screen h-dvh overflow-hidden bg-[#1b2419] text-stone-100">
+    <div className="fixed inset-0 w-full h-full overflow-hidden bg-[#1b2419] text-stone-100">
       <LandscapeGuard />
 
       <main className={`w-full h-full ${!user ? 'pointer-events-none select-none' : ''}`}>

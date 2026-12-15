@@ -76,6 +76,7 @@ export const TopHud: React.FC<TopHudProps> = ({
   const setViewMode = useGameStore((s) => s.setViewMode);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const harvestAllReady = useGameStore((s) => s.harvestAllReady);
+  const layoutEditMode = useGameStore((s) => s.layoutEditMode);
 
   const [weatherOpen, setWeatherOpen] = useState(false);
   const [audioMenuOpen, setAudioMenuOpen] = useState(false);
@@ -146,7 +147,11 @@ export const TopHud: React.FC<TopHudProps> = ({
   ];
 
   return (
-    <header className="pointer-events-none fixed top-0 inset-x-0 z-30 p-2.5 sm:p-3 [@media(max-height:520px)]:p-1.5 flex flex-wrap [@media(max-height:520px)]:flex-nowrap items-center justify-between gap-2 [@media(max-height:520px)]:gap-1">
+    <header
+      className={`pointer-events-none fixed top-0 inset-x-0 z-30 p-2.5 sm:p-3 [@media(max-height:520px)]:p-1.5 flex flex-wrap [@media(max-height:520px)]:flex-nowrap items-center justify-between gap-2 [@media(max-height:520px)]:gap-1 ${
+        layoutEditMode ? '[@media(max-height:520px)]:hidden' : ''
+      }`}
+    >
       {/* Left: Farm Identity + Coins + Quick Harvest */}
       <div className="pointer-events-auto flex items-center gap-2 [@media(max-height:520px)]:gap-1 flex-wrap [@media(max-height:520px)]:flex-nowrap shrink-0">
         <div className="flex items-center gap-2.5 [@media(max-height:520px)]:gap-1.5 bg-stone-950/85 backdrop-blur-md border border-white/10 rounded-xl px-3 py-1.5 [@media(max-height:520px)]:px-2 [@media(max-height:520px)]:py-1 shadow-xl">

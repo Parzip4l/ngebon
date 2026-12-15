@@ -9,11 +9,14 @@
 html,
 body,
 #root {
+  position: fixed;
+  inset: 0;
   width: 100%;
   height: 100%;
-  height: 100dvh;
   margin: 0;
   padding: 0;
+  overflow: hidden;
+  background-color: #1b2419;
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
 }

@@ -38,6 +38,9 @@ export const BottomDock: React.FC = () => {
   const setLayoutEditMode = snap.setLayoutEditMode;
   const { claimableCount } = getAllQuestViews(snap);
 
+  // Hide BottomDock during 3D Layout Edit Mode so players get maximum open screen space for building & roads!
+  if (layoutEditMode && viewMode === '3d') return null;
+
   // Ultra-slim 6 primary tabs always visible on the dock
   const primaryTabs: DockTabItem[] = [
     {
@@ -133,7 +136,10 @@ export const BottomDock: React.FC = () => {
   };
 
   return (
-    <nav className="fixed bottom-2.5 [@media(max-height:520px)]:bottom-1.5 left-1/2 -translate-x-1/2 z-30 max-w-[96vw]">
+    <nav
+      style={{ bottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
+      className="fixed left-1/2 -translate-x-1/2 z-30 max-w-[96vw]"
+    >
       {/* Compact Floating Drawer for Secondary Menus (Ekspansi, Sawit, Pegawai, IoT, Statistik, Teman, Rumah) */}
       {moreOpen && (
         <div className="mb-2 p-2.5 rounded-2xl bg-stone-950/95 backdrop-blur-xl border border-white/15 shadow-2xl w-[300px] sm:w-[340px] mx-auto">

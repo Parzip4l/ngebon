@@ -1,10 +1,12 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
   Check,
+  ChevronDown,
+  ChevronUp,
   Eraser,
   Grid2x2,
   Hammer,
@@ -66,6 +68,21 @@ export const LayoutToolbar: React.FC = () => {
   const resetZoneLayout = useGameStore((s) => s.resetZoneLayout);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
 
+  // Collapsible sub-tray so on mobile landscape players get ~88% open 3D canvas while painting roads or placing buildings!
+  const [trayOpen, setTrayOpen] = useState(
+    () => typeof window === 'undefined' || window.innerHeight >= 520
+  );
+
+  useEffect(() => {
+    if (!layoutEditMode) return;
+    if (typeof window !== 'undefined' && window.innerHeight < 520) {
+      // Open building catalog when switching to 'build', stay ultra-slim for move/road tools!
+      setTrayOpen(layoutTool === 'build');
+    } else {
+      setTrayOpen(true);
+    }
+  }, [layoutEditMode, layoutTool]);
+
   if (!layoutEditMode || viewMode !== '3d') return null;
 
   const curGrid = gridLayout ?? buildGridLayoutFromLegacy(zoneLayout, houseSlot);
@@ -91,15 +108,15 @@ export const LayoutToolbar: React.FC = () => {
   };
 
   return (
-    <div className="fixed top-[114px] xl:top-[72px] [@media(max-height:520px)]:top-14 left-1/2 -translate-x-1/2 z-40 w-[96vw] max-w-4xl">
-      <div className="p-2.5 sm:p-3 [@media(max-height:520px)]:p-2 [@media(max-height:520px)]:max-h-[42dvh] [@media(max-height:520px)]:overflow-y-auto rounded-2xl bg-stone-950/92 border border-cyan-400/50 shadow-2xl backdrop-blur-xl space-y-2 [@media(max-height:520px)]:space-y-1.5">
-        {/* Top Row: 4 Cities: Skylines Tool Modes + Contextual Actions */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1 bg-white/5 border border-white/15 rounded-xl p-1">
+    <div className="fixed top-[114px] xl:top-[72px] [@media(max-height:520px)]:top-1.5 left-1/2 -translate-x-1/2 z-40 w-[97vw] max-w-4xl">
+      <div className="p-2 sm:p-3 [@media(max-height:520px)]:p-1.5 rounded-2xl bg-stone-950/92 border border-cyan-400/50 shadow-2xl backdrop-blur-xl space-y-2 [@media(max-height:520px)]:space-y-1.5">
+        {/* Top Row: Ultra-Compact Single-Line Tool Modes + Actions */}
+        <div className="flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1 bg-white/5 border border-white/15 rounded-xl p-0.5 sm:p-1 shrink-0">
             <button
               type="button"
               onClick={() => setLayoutTool('move')}
-              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition ${
+              className={`px-2 sm:px-2.5 py-1.5 [@media(max-height:520px)]:py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold flex items-center gap-1 transition whitespace-nowrap ${
                 layoutTool === 'move'
                   ? 'bg-cyan-400 text-stone-950 shadow'
                   : 'text-stone-200 hover:bg-white/10'
@@ -109,40 +126,50 @@ export const LayoutToolbar: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => setLayoutTool('build')}
-              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition ${
+              onClick={() => {
+                if (layoutTool === 'build') setTrayOpen((v) => !v);
+                else {
+                  setLayoutTool('build');
+                  setTrayOpen(true);
+                }
+              }}
+              className={`px-2 sm:px-2.5 py-1.5 [@media(max-height:520px)]:py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold flex items-center gap-1 transition whitespace-nowrap ${
                 layoutTool === 'build'
                   ? 'bg-amber-400 text-stone-950 shadow'
                   : 'text-amber-200 hover:bg-white/10'
               }`}
             >
-              <Hammer className="w-3.5 h-3.5" /> Bangun (+Beli)
+              <Hammer className="w-3.5 h-3.5" /> Bangun
             </button>
             <button
               type="button"
               onClick={() => setLayoutTool('road_paint')}
-              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition ${
+              className={`px-2 sm:px-2.5 py-1.5 [@media(max-height:520px)]:py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold flex items-center gap-1 transition whitespace-nowrap ${
                 layoutTool === 'road_paint'
                   ? 'bg-emerald-400 text-stone-950 shadow'
                   : 'text-stone-200 hover:bg-white/10'
               }`}
             >
-              <Paintbrush className="w-3.5 h-3.5" /> Gambar Jalan
+              <Paintbrush className="w-3.5 h-3.5" /> Jalan
             </button>
             <button
               type="button"
               onClick={() => setLayoutTool('road_erase')}
-              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition ${
+              className={`px-2 sm:px-2.5 py-1.5 [@media(max-height:520px)]:py-1 rounded-lg text-[10px] sm:text-[11px] font-extrabold flex items-center gap-1 transition whitespace-nowrap ${
                 layoutTool === 'road_erase'
                   ? 'bg-orange-400 text-stone-950 shadow'
                   : 'text-stone-200 hover:bg-white/10'
               }`}
             >
-              <Eraser className="w-3.5 h-3.5" /> Hapus Jalan
+              <Eraser className="w-3.5 h-3.5" /> Hapus
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <span className="hidden [@media(max-height:520px)]:inline-flex items-center px-2 py-1 rounded-lg bg-amber-400/15 border border-amber-400/30 text-[10px] font-extrabold text-amber-300 tabular-nums whitespace-nowrap">
+              💰 {formatRupiah(coins)}
+            </span>
+
             {layoutTool === 'move' && (selCorePos || selCustom) && (
               <>
                 <div className="flex items-center gap-0.5 bg-white/5 border border-white/15 rounded-lg p-0.5">
@@ -188,18 +215,18 @@ export const LayoutToolbar: React.FC = () => {
                     else if (selectedId) rotateGridBuilding(selectedId);
                   }}
                   title="Putar 90° (Tombol R)"
-                  className="px-2.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/50 text-cyan-100 text-[11px] font-bold flex items-center gap-1 disabled:opacity-35"
+                  className="px-2 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/50 text-cyan-100 text-[10px] sm:text-[11px] font-bold flex items-center gap-1 disabled:opacity-35 whitespace-nowrap"
                 >
-                  <RotateCw className="w-3.5 h-3.5" /> Putar 90°
+                  <RotateCw className="w-3.5 h-3.5" /> Putar
                 </button>
 
                 {selCustom && selCustomDef && (
                   <button
                     type="button"
                     onClick={() => demolishPlacedBuilding(selCustom.uid)}
-                    className="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/50 text-rose-200 text-[11px] font-bold flex items-center gap-1"
+                    className="px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/50 text-rose-200 text-[10px] sm:text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
                   >
-                    <Trash2 className="w-3.5 h-3.5" /> Bongkar (+{formatRupiah(Math.round(selCustomDef.cost * 0.5))})
+                    <Trash2 className="w-3.5 h-3.5" /> Bongkar
                   </button>
                 )}
               </>
@@ -209,11 +236,21 @@ export const LayoutToolbar: React.FC = () => {
               <button
                 type="button"
                 onClick={rotateBuildPalette}
-                className="px-2.5 py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/35 border border-amber-400/50 text-amber-200 text-[11px] font-bold flex items-center gap-1"
+                className="px-2 py-1 rounded-lg bg-amber-400/20 hover:bg-amber-400/35 border border-amber-400/50 text-amber-200 text-[10px] sm:text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
               >
-                <RotateCw className="w-3.5 h-3.5" /> Putar ({activeBuildFp.w}×{activeBuildFp.h})
+                <RotateCw className="w-3.5 h-3.5" /> {activeBuildDef.emoji} {activeBuildFp.w}×{activeBuildFp.h}
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setTrayOpen((v) => !v)}
+              title={trayOpen ? 'Lipat Daftar agar Layar 3D Lega' : 'Buka Daftar Pilihan'}
+              className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-stone-100 text-[10px] sm:text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
+            >
+              {trayOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              <span>{trayOpen ? 'Lipat' : 'Daftar'}</span>
+            </button>
 
             <button
               type="button"
@@ -221,7 +258,7 @@ export const LayoutToolbar: React.FC = () => {
                 setLayoutEditMode(false);
                 setActivePanel('layout');
               }}
-              className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-stone-100 text-[11px] font-bold flex items-center gap-1"
+              className="hidden sm:flex [@media(max-height:520px)]:hidden px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-stone-100 text-[11px] font-bold items-center gap-1"
             >
               <Grid2x2 className="w-3.5 h-3.5" /> Peta 2D
             </button>
@@ -229,23 +266,24 @@ export const LayoutToolbar: React.FC = () => {
             <button
               type="button"
               onClick={resetZoneLayout}
-              className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-stone-200 text-[11px] font-bold flex items-center gap-1"
+              title="Reset Layout"
+              className="p-1.5 [@media(max-height:520px)]:p-1 rounded-lg bg-white/10 hover:bg-white/20 text-stone-200"
             >
-              <RotateCcw className="w-3.5 h-3.5" /> Reset
+              <RotateCcw className="w-3.5 h-3.5" />
             </button>
 
             <button
               type="button"
               onClick={() => setLayoutEditMode(false)}
-              className="px-3 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-stone-950 text-[11px] font-extrabold flex items-center gap-1"
+              className="px-2.5 sm:px-3 py-1.5 [@media(max-height:520px)]:py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-stone-950 text-[10px] sm:text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap"
             >
               <Check className="w-3.5 h-3.5" /> Selesai
             </button>
           </div>
         </div>
 
-        {/* Second Row: Contextual Strip per Tool */}
-        {layoutTool === 'move' && (
+        {/* Collapsible Second Row: Contextual Strip per Tool (folds away on HP so 88% of 3D farm stays visible!) */}
+        {trayOpen && layoutTool === 'move' && (
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
             {GRID_BUILDING_ORDER.map((bid) => {
               const def = GRID_BUILDINGS[bid];
@@ -298,9 +336,9 @@ export const LayoutToolbar: React.FC = () => {
           </div>
         )}
 
-        {layoutTool === 'build' && (
+        {trayOpen && layoutTool === 'build' && (
           <div className="space-y-1.5">
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
               {CUSTOM_BUILDING_ORDER.map((kind) => {
                 const def = CUSTOM_BUILDINGS[kind];
                 const builtCount = placedBuildings.filter((b) => b.kind === kind).length;
@@ -311,7 +349,12 @@ export const LayoutToolbar: React.FC = () => {
                   <button
                     key={kind}
                     type="button"
-                    onClick={() => setBuildPaletteKind(kind)}
+                    onClick={() => {
+                      setBuildPaletteKind(kind);
+                      if (typeof window !== 'undefined' && window.innerHeight < 520) {
+                        setTrayOpen(false);
+                      }
+                    }}
                     className={`px-2.5 py-1.5 rounded-xl border text-left whitespace-nowrap transition flex items-center gap-2 shrink-0 ${
                       active
                         ? 'bg-amber-400/20 border-amber-400 text-amber-100 shadow-lg'
@@ -353,10 +396,10 @@ export const LayoutToolbar: React.FC = () => {
           </div>
         )}
 
-        {(layoutTool === 'road_paint' || layoutTool === 'road_erase') && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+        {trayOpen && (layoutTool === 'road_paint' || layoutTool === 'road_erase') && (
+          <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-stone-300 font-semibold">
+              <span className="hidden sm:inline [@media(max-height:520px)]:hidden text-[11px] text-stone-300 font-semibold">
                 {layoutTool === 'road_paint'
                   ? `🖌️ Klik & seret di lahan (${bounds.width}×${bounds.height}) untuk gambar jalan (${curRoads.length} petak):`
                   : `🧹 Klik & seret di atas jalan untuk menghapus (${curRoads.length} petak):`}
