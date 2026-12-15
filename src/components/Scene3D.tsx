@@ -4275,7 +4275,7 @@ export const Scene3D: React.FC = () => {
           socialWaypoints: sharedSocialStops,
         });
 
-        // 3. Pemanen Sawit at Palm Estate + dynamically patrols player's Blok Sawit Mandiri!
+        // 3. Pemanen Sawit at Palm Estate — stays strictly inside the Palm Estate area!
         if (state.palmEstate.unlocked) {
           const [px, pz] = curCoords.palmPos;
           desiredSpecs.push({
@@ -4283,14 +4283,16 @@ export const Scene3D: React.FC = () => {
             role: 'pemanen_sawit',
             variant: 2,
             workplace: 'Perkebunan Kelapa Sawit & Pabrik CPO',
-            speed: 1.65,
+            speed: 1.55,
             waypoints: dedupeStops([
-              safeStop(px - 3.2, pz + 2.5, true),
-              safeStop(px + 3.2, pz + 2.5, true),
-              safeStop(px + 4.1, pz, false),
-              ...palmClusterStops.slice(0, 8),
+              safeStop(px - 3.2, pz + 2.6, false),
+              safeStop(px + 3.2, pz + 2.6, false),
+              safeStop(px + 4.2, pz, false),
+              safeStop(px - 4.2, pz, false),
+              safeStop(px + 2.8, pz - 2.6, false),
+              safeStop(px - 2.8, pz - 2.6, false),
             ]),
-            socialWaypoints: sharedSocialStops,
+            socialWaypoints: [],
           });
         }
 
@@ -4380,19 +4382,25 @@ export const Scene3D: React.FC = () => {
             });
             customNpcBudget -= 1;
           } else if (pb.kind === 'palm_block') {
+            const sideX = fp.w / 2 + 0.65;
+            const nearbyPalmStops = palmClusterStops.filter(
+              ([cx, cz]) => Math.hypot(cx - bx, cz - bz) <= 8.5
+            );
             desiredSpecs.push({
               id: `npc_b_${pb.uid}`,
               role: 'pemanen_sawit',
               variant: bIdx,
               workplace: `${CUSTOM_BUILDINGS.palm_block.name} (Lv.${pb.level ?? 1})`,
-              speed: 1.62,
+              speed: 1.55,
               waypoints: dedupeStops([
-                safeStop(bx - halfW, frontZ, true),
-                safeStop(bx + halfW, frontZ, true),
-                safeStop(bx, backZ, true),
-                ...palmClusterStops.slice(bIdx % Math.max(1, palmClusterStops.length), (bIdx % Math.max(1, palmClusterStops.length)) + 5),
+                safeStop(bx - halfW, frontZ, false),
+                safeStop(bx + halfW, frontZ, false),
+                safeStop(bx + sideX, bz, false),
+                safeStop(bx - sideX, bz, false),
+                safeStop(bx, backZ, false),
+                ...nearbyPalmStops.slice(0, 3),
               ]),
-              socialWaypoints: sharedSocialStops,
+              socialWaypoints: [],
             });
             customNpcBudget -= 1;
           } else if (pb.kind === 'greenhouse') {
@@ -4570,7 +4578,8 @@ export const Scene3D: React.FC = () => {
       const npcListArr = Array.from(npcMap.values());
 
       const pickDynamicNpcDestination = (npc: ActiveNpc) => {
-        const goSocial = npc.socialWaypoints.length > 0 && Math.random() < 0.35;
+        const goSocial =
+          npc.role !== 'pemanen_sawit' && npc.socialWaypoints.length > 0 && Math.random() < 0.35;
         const pool = goSocial ? npc.socialWaypoints : npc.waypoints;
         const candidates = pool.filter((pt) => Math.hypot(pt[0] - npc.x, pt[1] - npc.z) > 1.2);
         if (candidates.length === 0) {
